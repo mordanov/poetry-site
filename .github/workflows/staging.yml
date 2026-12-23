@@ -45,9 +45,10 @@ jobs:
           chmod 600 ~/.ssh/id_rsa
           ssh-keyscan -H ${{ secrets.VPS_HOST }} >> ~/.ssh/known_hosts
 
-      - name: Pull and restart staging backend
+      - name: Pull and restart staging backend, update frontend
         env:
           TAG: sha-${{ github.event.pull_request.head.sha }}
+          TAG_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           ssh ${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }} \
             "cd /home/deploy/web-folders && \
@@ -55,7 +56,10 @@ jobs:
                && sed -i 's/^POETRY_STAGING_TAG=.*/POETRY_STAGING_TAG=$TAG/' .env \
                || echo 'POETRY_STAGING_TAG=$TAG' >> .env) && \
              docker compose pull poetry-staging-backend && \
-             docker compose up -d --no-deps poetry-staging-backend"
+             docker compose up -d --no-deps poetry-staging-backend && \
+             cd /home/deploy/poetry-site-staging && \
+             git fetch origin $TAG_SHA && \
+             git reset --hard $TAG_SHA"
 
       - name: Health gate
         run: |
