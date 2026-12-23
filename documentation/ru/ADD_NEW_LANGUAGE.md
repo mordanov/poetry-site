@@ -1,360 +1,123 @@
 # 🌏 Добавление нового языка — Пошаговое руководство
 
-Полное руководство по добавлению третьего языка (на примере испанского).
+Руководство по добавлению языка на примере немецкого (`de`). Переводы лежат в отдельных JSON-файлах
+в `frontend/static/i18n/`, код в `app.js` менять почти не нужно.
 
 ## 📋 План действий
 
-1. Добавить словарь переводов в `I18N`
-2. Добавить язык в выпадающий список
-3. Протестировать
-4. (Опционально) Обновить документацию
+1. Создать файл переводов `de.json`
+2. Добавить язык в `LANGS` и в выпадающий список
+3. Добавить локаль для форматирования дат
+4. Протестировать
+5. (Опционально) Обновить документацию
 
-## 📝 Шаг 1: Добавление словаря переводов
+## 📝 Шаг 1: Файл переводов
 
-### Находим словарь в коде
+Скопируйте любой существующий файл и переведите значения (ключи не меняйте):
 
-**Файл:** `/frontend/static/js/app.js` (строка ~40)
+```bash
+cp frontend/static/i18n/en.json frontend/static/i18n/de.json
+```
 
-```javascript
-const I18N = {
-  en: { /* ... */ },
-  ru: { /* ... */ },
-  // ← Добавляем испанский здесь
+```json
+{
+  "site.title": "Lev Gorev — Poesie",
+  "nav.home": "Startseite",
+  "nav.poems": "Gedichte",
+  "lang.de": "Deutsch"
 }
 ```
 
-### Добавляем испанский язык
+Ключ `lang.de` с названием языка добавьте **во все** файлы (`en`, `ru`, `es`, `fr`, `de`),
+например `"lang.de": "German"` в `en.json`, `"lang.de": "Немецкий"` в `ru.json`.
+Плейсхолдеры вроде `{count}` и `{poet}` оставляйте как есть.
 
-Откройте `/frontend/static/js/app.js` и найдите объект `I18N`:
+## 🔘 Шаг 2: Список языков и селектор
 
-```javascript
-const I18N = {
-  en: {
-    'site.title': 'Lev Gorev — Poetry',
-    'nav.home': 'Home',
-    // ... все остальные ключи
-  },
-  ru: {
-    'site.title': 'Lev Gorev — Poetry',
-    'nav.home': 'Главная',
-    // ... все остальные ключи
-  },
-  es: {  // ← НОВОЕ: Испанский
-    'site.title': 'Lev Gorev — Poesía',
-    'nav.home': 'Inicio',
-    'nav.poems': 'Poemas',
-    'nav.about': 'Acerca de',
-    'nav.admin': 'Admin',
-    'nav.login': 'Iniciar sesión',
-    'nav.logout': 'Cerrar sesión',
-    'hero.title': 'Palabras<br><em>en la oscuridad</em>',
-    'hero.subtitle': 'Una colección de versos de Lev Gorev',
-    'hero.cta': 'Leer los poemas →',
-    'section.latest': 'Últimos',
-    'poems.title': 'Poemas',
-    'poems.all': 'Todos',
-    'poems.none': 'No se encontraron poemas.',
-    'poems.noneHome': 'Sin poemas aún.',
-    'poems.loading': 'Cargando…',
-    'poems.untitled': '— sin título —',
-    'poems.untitledShort': 'sin título',
-    'poems.back': '← Volver a poemas',
-    'poems.notFound': 'Poema no encontrado.',
-    'comments.title': 'Reflexiones ({count})',
-    'comments.empty': 'Sé el primero en dejar una reflexión.',
-    'comments.namePlaceholder': 'Tu nombre (opcional)',
-    'comments.bodyPlaceholder': 'Deja una reflexión…',
-    'comments.post': 'Publicar',
-    'comments.anonymous': 'Anónimo',
-    'comments.posted': 'Reflexión publicada',
-    'comments.postError': 'Error al publicar',
-    'comments.deleteConfirm': '¿Borrar este comentario?',
-    'comments.deleted': 'Comentario eliminado',
-    'about.edit': 'Editar página',
-    'about.nameLabel': 'Tu nombre',
-    'about.photoLabel': 'URL de foto',
-    'about.bioLabel': 'Biografía (soporta saltos de línea)',
-    'about.save': 'Guardar',
-    'about.saved': 'Página guardada',
-    'about.saveError': 'Error al guardar',
-    'admin.title': 'Admin',
-    'admin.tabs.poems': 'Poemas',
-    'admin.tabs.about': 'Página "Acerca de"',
-    'admin.tabs.password': 'Contraseña',
-    'admin.newPoem': '+ Nuevo poema',
-    'admin.none': 'Sin poemas aún.',
-    'admin.edit': 'Editar',
-    'admin.delete': 'Borrar',
-    'admin.editPoemTitle': 'Editar poema',
-    'admin.newPoemTitle': 'Nuevo poema',
-    'admin.form.titleLabel': 'Título (opcional)',
-    'admin.form.titlePlaceholder': 'Dejar en blanco si es sin título',
-    'admin.form.bodyLabel': 'Cuerpo',
-    'admin.form.bodyPlaceholder': 'Escribe tu poema…',
-    'admin.form.tagsLabel': 'Etiquetas (separadas por coma)',
-    'admin.form.tagsPlaceholder': 'amor, naturaleza, dolor',
-    'admin.form.save': 'Guardar cambios',
-    'admin.form.publish': 'Publicar',
-    'admin.form.cancel': 'Cancelar',
-    'admin.form.bodyRequired': 'El cuerpo es obligatorio',
-    'admin.poemUpdated': 'Poema actualizado',
-    'admin.poemPublished': 'Poema publicado',
-    'admin.loadError': 'Error al cargar poema',
-    'admin.saveError': 'Error al guardar',
-    'admin.deleteConfirm': '¿Borrar este poema y todos sus comentarios?',
-    'admin.deleted': 'Poema borrado',
-    'admin.deleteError': 'Error al borrar',
-    'auth.title': 'Inicio de sesión del administrador',
-    'auth.username': 'Nombre de usuario',
-    'auth.password': 'Contraseña',
-    'auth.login': 'Iniciar sesión',
-    'auth.invalid': 'Credenciales inválidas',
-    'auth.welcome': '¡Bienvenido de nuevo!',
-    'auth.loggedOut': 'Sesión cerrada',
-    'password.current': 'Contraseña actual',
-    'password.new': 'Nueva contraseña',
-    'password.confirm': 'Confirmar nueva',
-    'password.change': 'Cambiar contraseña',
-    'password.mismatch': 'Las contraseñas no coinciden',
-    'password.changed': 'Contraseña cambiada',
-    'generic.error': 'Error'
-  }
-}
-```
-
-## 🔘 Шаг 2: Добавление кнопки переключения
-
-### Находим переключатель
-
-**Файл:** `/frontend/templates/index.html` (строка ~21)
-
-```html
-<div class="lang-switch" role="group" aria-label="Language">
-  <button type="button" data-lang="en" class="lang-btn">EN</button>
-  <button type="button" data-lang="ru" class="lang-btn">RU</button>
-  <!-- ← Добавляем испанский здесь -->
-</div>
-```
-
-### Добавляем кнопку испанского
-
-```html
-<div class="lang-switch" role="group" aria-label="Language">
-  <button type="button" data-lang="en" class="lang-btn">EN</button>
-  <button type="button" data-lang="ru" class="lang-btn">RU</button>
-  <button type="button" data-lang="es" class="lang-btn">ES</button>  <!-- ← НОВОЕ -->
-</div>
-```
-
-## 🧪 Шаг 3: Тестирование
-
-### 1. Перезагрузите браузер
-
-```
-F5 или Cmd+R
-```
-
-### 2. Проверьте кнопку
-
-- В правом верхнем углу должна появиться кнопка `ES`
-- Нажмите `ES`
-- Интерфейс должен переключиться на испанский
-
-### 3. Проверьте переводы
-
-| Элемент | Должно быть |
-|---------|-----------|
-| Заголовок | "Lev Gorev — Poesía" |
-| Меню | "Inicio", "Poemas", "Acerca de" |
-| Кнопка "Login" | "Iniciar sesión" |
-| Кнопка "Logout" | "Cerrar sesión" |
-| Админ-панель | "Admin", "Nuevo poema" |
-
-### 4. Проверьте сохранение
-
-- Переключитесь на испанский
-- Обновите страницу
-- Язык должен остаться испанским
-
-### 5. Протестируйте все страницы
-
-- Главная (`/`) — должна быть на испанском
-- Стихи (`/poems`) — должна быть на испанском
-- Об авторе (`/about`) — должна быть на испанском
-- Админ-панель (`/admin`, требует вход) — должна быть на испанском
-
-## 🎯 Дополнительные языки
-
-### Французский (FR)
+**`frontend/static/js/app.js`** — добавьте код языка в `LANGS`:
 
 ```javascript
-'fr': {
-  'site.title': 'Lev Gorev — Poésie',
-  'nav.home': 'Accueil',
-  'nav.poems': 'Poèmes',
-  'nav.about': 'À propos',
-  // ... остальные ключи на французском
-}
+const LANGS = ['en', 'ru', 'es', 'fr', 'de'];
 ```
 
-**Кнопка в HTML:**
+**`frontend/templates/index.html`** — добавьте пункт в `<select id="lang-select">`:
+
 ```html
-<button type="button" data-lang="fr" class="lang-btn">FR</button>
+<option value="de" data-i18n="lang.de">Deutsch</option>
 ```
 
-### Немецкий (DE)
+## 📅 Шаг 3: Формат дат
 
-```javascript
-'de': {
-  'site.title': 'Lev Gorev — Poesie',
-  'nav.home': 'Startseite',
-  'nav.poems': 'Gedichte',
-  'nav.about': 'Über',
-  // ... остальные ключи на немецком
-}
-```
+В `app.js` функции `fmtDate()` и `fmtDateTime()` выбирают локаль по языку. Добавьте ветку для нового языка
+(`de` → `'de-DE'`), иначе даты покажутся в формате `en-US`.
 
-**Кнопка в HTML:**
-```html
-<button type="button" data-lang="de" class="lang-btn">DE</button>
-```
+## 🧪 Шаг 4: Тестирование
 
-### Итальянский (IT)
-
-```javascript
-'it': {
-  'site.title': 'Lev Gorev — Poesia',
-  'nav.home': 'Home',
-  'nav.poems': 'Poesie',
-  'nav.about': 'Chi sono',
-  // ... остальные ключи на итальянском
-}
-```
-
-**Кнопка в HTML:**
-```html
-<button type="button" data-lang="it" class="lang-btn">IT</button>
-```
-
-## 📚 Справочник кодов языков
-
-| Язык | Код | Кнопка |
-|------|-----|--------|
-| Английский | en | EN |
-| Русский | ru | RU |
-| Испанский | es | ES |
-| Французский | fr | FR |
-| Немецкий | de | DE |
-| Итальянский | it | IT |
-| Португальский | pt | PT |
-| Японский | ja | JA |
-| Китайский | zh | ZH |
+1. Запустите сайт и откройте его в браузере (с очисткой кэша, см. ниже).
+2. Выберите новый язык в селекторе: тексты на всех страницах должны смениться.
+3. Перезагрузите страницу: выбор сохраняется в `localStorage`.
+4. Проверьте страницы: главная, стихи, о поэте, вход, админка.
+5. Откройте вкладку Network: `/static/i18n/de.json` должен отдаваться с кодом 200.
 
 ## 🔍 Как убедиться, что все ключи добавлены?
 
-### Способ 1: Проверка консоли браузера
+Из корня репозитория:
 
-Откройте консоль браузера (F12) и введите:
-
-```javascript
-// Сравнение ключей в словаре
-Object.keys(I18N.en).sort().toString() === Object.keys(I18N.es).sort().toString()
+```bash
+node -e '
+const fs=require("fs"), dir="frontend/static/i18n/";
+const d=Object.fromEntries(fs.readdirSync(dir).map(f=>[f,Object.keys(JSON.parse(fs.readFileSync(dir+f)))]));
+const base=new Set(d["en.json"]);
+for (const [f,k] of Object.entries(d)) {
+  const s=new Set(k);
+  console.log(f, k.length, "нет:", [...base].filter(x=>!s.has(x)), "лишние:", k.filter(x=>!base.has(x)));
+}'
 ```
 
-Если результат `true` → все ключи одинаковые ✅
-Если `false` → какой-то ключ забыли ❌
-
-### Способ 2: Вывести отличия
-
-```javascript
-// Найти ключи, которые есть в EN, но нет в ES
-Object.keys(I18N.en).filter(k => !I18N.es.hasOwnProperty(k))
-
-// Найти ключи, которые есть в ES, но нет в EN
-Object.keys(I18N.es).filter(k => !I18N.en.hasOwnProperty(k))
-```
-
-### Способ 3: Быстрая проверка
-
-```javascript
-// Количество ключей должно быть одинаковым
-Object.keys(I18N.en).length   // Например: 100
-Object.keys(I18N.es).length   // Должно быть тоже 100
-```
+Для каждого файла списки «нет» и «лишние» должны быть пустыми, а число ключей — одинаковым.
 
 ## 🐛 Если что-то не работает
 
-### Проблема: Кнопка не появилась
+### Проблема: Язык не появился в списке или не переключается
 
-**Решение:** Очистите кеш браузера
+- Проверьте, что код есть в `LANGS` (`app.js`) и пункт добавлен в `<select>` (`index.html`).
+- В консоли браузера (F12) проверьте, что `I18N.de` — объект: `I18N.de`.
+- Во вкладке Network убедитесь, что `de.json` загрузился (200, а не 404 и не ошибка JSON).
+
+### Проблема: Остаётся старый текст после правки JSON
+
+nginx отдаёт `/static/` с кэшем на 7 дней (`immutable`). Обновите страницу с очисткой кэша
+(Cmd/Ctrl+Shift+R) или:
+
 ```javascript
-// В консоли браузера:
 localStorage.clear()
 location.reload()
 ```
 
-### Проблема: Язык не переключается
+### Проблема: Вместо текста показывается ключ (`nav.home`)
 
-**Решение:** Проверьте консоль браузера (F12) на ошибки
+Ключа нет в JSON выбранного языка (и в `ru.json`, `en.json` как запасных), либо файл языка не загрузился.
 
-```javascript
-// Проверьте, что язык добавлен в I18N
-I18N.es  // Должен вернуть объект с переводами
-```
+## 📚 Справочник кодов языков
 
-### Проблема: Текст остаётся на английском
-
-**Решение:** Ключ перевода может быть неправильным
-
-```javascript
-// Проверьте, что ключ существует
-t('nav.home')  // Должно вернуть перевод
-```
-
-## 📝 Обновление документации
-
-После добавления испанского языка обновите этот файл:
-
-```markdown
-### Поддерживаемые языки
-
-- 🇬🇧 **English** (EN)
-- 🇷🇺 **Русский** (RU)
-- 🇪🇸 **Español** (ES)  <!-- ← НОВОЕ -->
-```
-
-## 🎓 Автоматизация (для продвинутых)
-
-### Создайте скрипт для проверки
-
-Файл: `check-i18n.js`
-
-```javascript
-const fs = require('fs');
-
-// Читать файл app.js
-const content = fs.readFileSync('./frontend/static/js/app.js', 'utf8');
-
-// Найти объект I18N (примерный парсинг)
-// ... код парсинга ...
-
-// Проверить, что все языки имеют одинаковые ключи
-// ... код проверки ...
-
-console.log('✅ Все языки синхронизированы!');
-```
-
-Запуск:
-```bash
-node check-i18n.js
-```
+| Язык | Код | `Код.json` |
+|------|-----|------|
+| Английский | en | `en.json` |
+| Русский | ru | `ru.json` |
+| Испанский | es | `es.json` |
+| Французский | fr | `fr.json` |
+| Немецкий | de | `de.json` |
+| Итальянский | it | `it.json` |
+| Португальский | pt | `pt.json` |
+| Японский | ja | `ja.json` |
+| Китайский | zh | `zh.json` |
 
 ## 🌍 Когда добавлять новый язык?
 
 Рекомендуется добавлять новый язык, если:
 
-1. ✅ Все 100+ ключей переведены правильно
-2. ✅ Кнопка добавлена в HTML
+1. ✅ Все 103 ключа переведены правильно
+2. ✅ Язык добавлен в `LANGS` и в селектор в HTML
 3. ✅ Протестировано в браузере
 4. ✅ Проверено, что переводы качественные (используйте Гугл Переводчик, но затем отредактируйте вручную)
 5. ✅ Обновлена документация
@@ -375,29 +138,15 @@ node check-i18n.js
 4. **Тестируйте в браузере** — интерфейс может выглядеть по-другому на других языках
 5. **Просите носителей языка** — проверить качество перевода
 
-## ✨ Пример: Полная интеграция испанского
+## ✨ Чек-лист
 
-### 1. Отредактировать app.js ✅
-Добавлены все 100+ переводов для `es`
-
-### 2. Отредактировать index.html ✅
-Добавлена кнопка `<button data-lang="es">ES</button>`
-
-### 3. Протестировать ✅
-- Переключение на ES работает
-- Все элементы переводятся
-- Выбор сохраняется в localStorage
-
-### 4. Обновить документацию ✅
-- SUMMARY.md: добавить испанский в статистику
-- I18N_GUIDE.md: добавить информацию об испанском
-
-### 5. Готово! 🎉
-Испанский язык полностью интегрирован
+- [ ] `frontend/static/i18n/<код>.json` создан, ключи совпадают с `en.json`
+- [ ] `lang.<код>` добавлен во все JSON-файлы
+- [ ] Код добавлен в `LANGS` (`app.js`)
+- [ ] Пункт добавлен в `<select id="lang-select">` (`index.html`)
+- [ ] Локаль добавлена в `fmtDate()` / `fmtDateTime()`
+- [ ] Протестировано в браузере
 
 ---
 
 **Нужна помощь?** Обратитесь к `I18N_GUIDE.md` для более подробной информации о системе переводов.
-
-**Счастливой локализации! 🌍**
-
