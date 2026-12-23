@@ -260,3 +260,5 @@ To migrate between instances:
 - SQLAlchemy ORM with asyncpg driver
 - Connection pooling (20 base connections, 40 max overflow)
 - Automatic connection recycling
+
+<!-- staging deploy test -->
