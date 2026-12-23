@@ -66,6 +66,8 @@ Or just open `frontend/templates/index.html` in a browser, setting the API base 
 
 ## Deployment on VPS
 
+Pull requests from this repository are deployed to staging (levgorev.miveralta.ru); pushes to `main` are deployed to production (www.levgorev.ru).
+
 ### Prerequisites
 - VPS running Ubuntu 22.04 (1 vCPU / 1 GB RAM is enough)
 - Docker + Docker Compose installed

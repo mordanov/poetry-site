@@ -98,6 +98,10 @@ docker-compose ps
 - ✅ Проверьте место на диске: `df -h`
 - ✅ Проверьте логи Docker: `docker-compose logs`
 
+## Staging и production
+
+Pull request из этого репозитория деплоится на staging (levgorev.miveralta.ru), push в `main` — на production (www.levgorev.ru).
+
 ## Ручной деплой
 
 Если нужно развернуть вручную на сервере:

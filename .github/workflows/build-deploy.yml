@@ -30,7 +30,9 @@ jobs:
         with:
           context: ./backend
           push: true
-          tags: ghcr.io/mordanov/poetry-backend:latest
+          tags: |
+            ghcr.io/mordanov/poetry-backend:latest
+            ghcr.io/mordanov/poetry-backend:sha-${{ github.sha }}
 
   deploy:
     name: Deploy to VPS
