@@ -961,7 +961,8 @@ function renderAiPanel(poemId) {
       </div>
       <p id="ai-status" style="font-size:0.8rem;color:var(--muted);margin:0.5rem 0 0"></p>
       <p id="ai-usage" style="font-size:0.8rem;color:var(--muted);margin:0.25rem 0 0"></p>
-      <div id="ai-result"></div>
+      <div id="ai-fix-box"></div>
+      <div id="ai-critique-box"></div>
     </fieldset>`;
 }
 
@@ -1009,12 +1010,12 @@ function aiFix(poemId) {
   return aiAction(async () => {
     const job = await aiRunJob(`/ai/poems/${poemId}/fix`);
     const r = job.result;
-    const box = document.getElementById('ai-result');
-    if (!r.changes.length) { box.innerHTML = `<p>${t('admin.ai.noChanges')}</p>`; return; }
-    box.innerHTML = `
-      <h4>${t('admin.ai.changesTitle')}</h4>
+    const box = document.getElementById('ai-fix-box');
+    if (!r.changes.length) { box.innerHTML = `<div class="ai-critique"><p>${t('admin.ai.noChanges')}</p></div>`; return; }
+    box.innerHTML = `<div class="ai-critique">
+      <h2>${t('admin.ai.changesTitle')}</h2>
       <ul>${r.changes.map(c => `<li><s>${esc(c.before)}</s> → <b>${esc(c.after)}</b> <small>${esc(c.reason || '')}</small></li>`).join('')}</ul>
-      <button class="btn-primary btn-small" type="button" onclick="aiApplyFix(${job.id})">${t('admin.ai.apply')}</button>`;
+      <button class="btn-primary btn-small" type="button" onclick="aiApplyFix(${job.id})">${t('admin.ai.apply')}</button></div>`;
   });
 }
 
@@ -1025,7 +1026,7 @@ function aiApplyFix(jobId) {
       document.getElementById('pf-title').value = res.poem.title || '';
       document.getElementById('pf-body').value = res.poem.body || '';
     }
-    document.getElementById('ai-result').innerHTML = '';
+    document.getElementById('ai-fix-box').innerHTML = '';
     toast(t('admin.ai.applied'));
   });
 }
@@ -1042,7 +1043,7 @@ function renderCritique(c) {
 }
 
 async function loadAiCritique(poemId) {
-  const box = document.getElementById('ai-result');
+  const box = document.getElementById('ai-critique-box');
   if (!box) return;
   try {
     const list = await apiFetch(`/ai/poems/${poemId}/critiques`);
@@ -1054,7 +1055,7 @@ function aiCritique(poemId) {
   return aiAction(async () => {
     try {
       const job = await aiRunJob(`/ai/poems/${poemId}/critique`);
-      document.getElementById('ai-result').innerHTML = renderCritique(job.result);
+      document.getElementById('ai-critique-box').innerHTML = renderCritique(job.result);
     } catch (e) {
       // 409 from the API means there is no summary yet
       if (/summary/i.test(e.message)) { toast(t('admin.ai.summaryNeeded'), true); return; }
