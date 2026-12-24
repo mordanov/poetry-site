@@ -341,3 +341,35 @@ describe('Array Utilities Tests', () => {
   });
 });
 
+
+
+describe('AI job polling', () => {
+  const { pollJob } = require('./static/js/ai-poll.js');
+
+  test('resolves with the job when it is done', async () => {
+    const states = [{ status: 'queued' }, { status: 'running' }, { status: 'done', result: { x: 1 } }];
+    const fetchJob = jest.fn(async () => states.shift());
+    const job = await pollJob(5, fetchJob, 1);
+    expect(job.result).toEqual({ x: 1 });
+    expect(fetchJob).toHaveBeenCalledTimes(3);
+    expect(fetchJob).toHaveBeenCalledWith(5);
+  });
+
+  test('rejects with job.error when the job failed', async () => {
+    const fetchJob = async () => ({ status: 'failed', error: 'model exploded' });
+    await expect(pollJob(5, fetchJob, 1)).rejects.toThrow('model exploded');
+  });
+});
+
+describe('i18n key parity', () => {
+  const fs = require('fs');
+  const load = (l) => Object.keys(JSON.parse(fs.readFileSync(`${__dirname}/static/i18n/${l}.json`, 'utf8'))).sort();
+
+  test.each(['es', 'fr', 'ru'])('%s has the same keys as en', (lang) => {
+    expect(load(lang)).toEqual(load('en'));
+  });
+
+  test('admin.ai keys exist', () => {
+    expect(load('en')).toContain('admin.ai.title');
+  });
+});

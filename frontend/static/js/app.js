@@ -556,12 +556,14 @@ function showPoemForm(poem = null) {
       <div id="pf-image-preview">${imagePreview}</div>
       ${removeBtn}
       ${editingPoemId ? `<button class="btn-secondary btn-small" type="button" onclick="showVersionHistory(${editingPoemId})" data-i18n="admin.versions.button">📜 Version History</button>` : ''}
+      ${renderAiPanel(editingPoemId)}
       <div class="poem-form-actions">
         <button class="btn-primary" onclick="savePoem()">${poem ? t('admin.form.save') : t('admin.form.publish')}</button>
         <button class="btn-secondary" onclick="closePoemForm()">${t('admin.form.cancel')}</button>
       </div>
     </div>
   `;
+  if (editingPoemId) { refreshAiUsage(); loadAiCritique(editingPoemId); }
   form.scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
@@ -942,6 +944,126 @@ function fmtDateTime(iso) {
     day: 'numeric',
     hour: '2-digit',
     minute: '2-digit'
+  });
+}
+
+// ─── AI ADVICE ────────────────────────────────────────────────────────────────
+function renderAiPanel(poemId) {
+  if (!poemId) return `<p style="color:var(--muted);font-size:0.85rem">${t('admin.ai.saveFirst')}</p>`;
+  return `
+    <fieldset class="ai-panel" style="border:1px solid var(--border, #ccc);padding:1rem;margin:1rem 0">
+      <legend>${t('admin.ai.title')}</legend>
+      <div style="display:flex;flex-wrap:wrap;gap:0.5rem">
+        <button class="btn-secondary btn-small ai-btn" type="button" onclick="aiGenerateImage(${poemId})">${t('admin.ai.image')}</button>
+        <button class="btn-secondary btn-small ai-btn" type="button" onclick="aiFix(${poemId})">${t('admin.ai.fix')}</button>
+        <button class="btn-secondary btn-small ai-btn" type="button" onclick="aiCritique(${poemId})">${t('admin.ai.critique')}</button>
+        <button class="btn-secondary btn-small ai-btn" type="button" onclick="aiBootstrap(${poemId})">${t('admin.ai.analyzeAll')}</button>
+      </div>
+      <p id="ai-status" style="font-size:0.8rem;color:var(--muted);margin:0.5rem 0 0"></p>
+      <p id="ai-usage" style="font-size:0.8rem;color:var(--muted);margin:0.25rem 0 0"></p>
+      <div id="ai-result"></div>
+    </fieldset>`;
+}
+
+async function refreshAiUsage() {
+  const el = document.getElementById('ai-usage');
+  if (!el) return;
+  try {
+    const u = await apiFetch('/ai/usage');
+    el.textContent = t('admin.ai.usage', { spent: u.spent_usd.toFixed(2), budget: u.budget_usd.toFixed(2) });
+  } catch (e) { el.textContent = ''; }
+}
+
+// Runs one AI action: disables the buttons, shows progress, reports errors.
+async function aiAction(fn) {
+  const buttons = document.querySelectorAll('.ai-btn');
+  const status = document.getElementById('ai-status');
+  buttons.forEach(b => { b.disabled = true; });
+  status.textContent = t('admin.ai.running');
+  try {
+    await fn();
+  } catch (e) {
+    toast(t('admin.ai.error', { error: e.message }), true);
+  } finally {
+    buttons.forEach(b => { b.disabled = false; });
+    status.textContent = '';
+    refreshAiUsage();
+  }
+}
+
+async function aiRunJob(path) {
+  const { job_id } = await apiFetch(path, { method: 'POST' });
+  return pollJob(job_id, id => apiFetch(`/ai/jobs/${id}`));
+}
+
+function aiGenerateImage(poemId) {
+  return aiAction(async () => {
+    const job = await aiRunJob(`/ai/poems/${poemId}/image`);
+    const preview = document.getElementById('pf-image-preview');
+    if (preview) preview.innerHTML = `<div class="poem-image-preview"><img src="/uploads/poems/${esc(job.result.image_filename)}?t=${Date.now()}" alt=""></div>`;
+    toast(t('admin.ai.imageDone'));
+  });
+}
+
+function aiFix(poemId) {
+  return aiAction(async () => {
+    const job = await aiRunJob(`/ai/poems/${poemId}/fix`);
+    const r = job.result;
+    const box = document.getElementById('ai-result');
+    if (!r.changes.length) { box.innerHTML = `<p>${t('admin.ai.noChanges')}</p>`; return; }
+    box.innerHTML = `
+      <h4>${t('admin.ai.changesTitle')}</h4>
+      <ul>${r.changes.map(c => `<li><s>${esc(c.before)}</s> → <b>${esc(c.after)}</b> <small>${esc(c.reason || '')}</small></li>`).join('')}</ul>
+      <button class="btn-primary btn-small" type="button" onclick="aiApplyFix(${job.id})">${t('admin.ai.apply')}</button>`;
+  });
+}
+
+function aiApplyFix(jobId) {
+  return aiAction(async () => {
+    const res = await apiFetch(`/ai/jobs/${jobId}/apply`, { method: 'POST' });
+    if (res.poem) {
+      document.getElementById('pf-title').value = res.poem.title || '';
+      document.getElementById('pf-body').value = res.poem.body || '';
+    }
+    document.getElementById('ai-result').innerHTML = '';
+    toast(t('admin.ai.applied'));
+  });
+}
+
+function renderCritique(c) {
+  const dim = k => `<p><b>${t('admin.ai.' + k)}: ${esc(String(c[k].score))}/10</b> — ${esc(c[k].comment || '')}</p>`;
+  const list = (k, title) => (c[k] && c[k].length) ? `<h5>${t('admin.ai.' + title)}</h5><ul>${c[k].map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : '';
+  return `<h4>${t('admin.ai.critiqueTitle')}</h4>${dim('structure')}${dim('style')}${dim('imagery')}
+    ${list('strengths', 'strengths')}${list('weaknesses', 'weaknesses')}${list('advice', 'advice')}
+    ${c.in_context ? `<h5>${t('admin.ai.inContext')}</h5><p>${esc(c.in_context)}</p>` : ''}`;
+}
+
+async function loadAiCritique(poemId) {
+  const box = document.getElementById('ai-result');
+  if (!box) return;
+  try {
+    const list = await apiFetch(`/ai/poems/${poemId}/critiques`);
+    if (list.length) box.innerHTML = renderCritique(list[0].critique);
+  } catch (e) { /* no critique yet */ }
+}
+
+function aiCritique(poemId) {
+  return aiAction(async () => {
+    try {
+      const job = await aiRunJob(`/ai/poems/${poemId}/critique`);
+      document.getElementById('ai-result').innerHTML = renderCritique(job.result);
+    } catch (e) {
+      // 409 from the API means there is no summary yet
+      if (/summary/i.test(e.message)) { toast(t('admin.ai.summaryNeeded'), true); return; }
+      throw e;
+    }
+  });
+}
+
+function aiBootstrap() {
+  return aiAction(async () => {
+    const job = await aiRunJob('/ai/critic/bootstrap');
+    toast(t('admin.ai.summaryDone', { n: job.result.added_poems }));
   });
 }
 
