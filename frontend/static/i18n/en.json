@@ -133,5 +133,7 @@
   "admin.ai.saveFirst": "Save the poem to use AI advice",
   "admin.ai.analyzeAllConfirm": "Analyze all published poems not yet covered by the critic summary? This can take several minutes and spends OpenAI budget (within the daily limit). Continue?",
   "admin.ai.critiqueVersion": "Critique version",
-  "admin.ai.critiqueOption": "#{n} from {date} (summary v{summary})"
+  "admin.ai.critiqueOption": "#{n} from {date} (summary v{summary})",
+  "admin.form.draftRestored": "Restored unsaved draft from {date}",
+  "admin.form.draftDiscard": "Discard draft"
 }

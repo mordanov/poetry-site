@@ -133,5 +133,7 @@
   "admin.ai.saveFirst": "Enregistrez le poème pour utiliser les conseils IA",
   "admin.ai.analyzeAllConfirm": "Analyser tous les poèmes publiés pas encore pris en compte dans le résumé du critique ? Cela peut prendre plusieurs minutes et consomme du budget OpenAI (dans la limite quotidienne). Continuer ?",
   "admin.ai.critiqueVersion": "Version de la critique",
-  "admin.ai.critiqueOption": "n° {n} du {date} (résumé v{summary})"
+  "admin.ai.critiqueOption": "n° {n} du {date} (résumé v{summary})",
+  "admin.form.draftRestored": "Brouillon non enregistré restauré du {date}",
+  "admin.form.draftDiscard": "Abandonner le brouillon"
 }

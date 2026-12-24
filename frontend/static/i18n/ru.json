@@ -133,5 +133,7 @@
   "admin.ai.saveFirst": "Сохраните стихотворение, чтобы использовать AI-советы",
   "admin.ai.analyzeAllConfirm": "Проанализировать все опубликованные стихи, ещё не учтённые в резюме критика? Операция может занять несколько минут и расходует средства OpenAI (в пределах дневного лимита). Продолжить?",
   "admin.ai.critiqueVersion": "Версия критики",
-  "admin.ai.critiqueOption": "№{n} от {date} (резюме v{summary})"
+  "admin.ai.critiqueOption": "№{n} от {date} (резюме v{summary})",
+  "admin.form.draftRestored": "Восстановлен несохранённый черновик от {date}",
+  "admin.form.draftDiscard": "Отбросить черновик"
 }

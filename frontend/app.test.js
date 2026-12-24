@@ -409,3 +409,64 @@ describe('Routing helpers', () => {
     expect(parseRoute(routeUrl('admin', 7))).toEqual({ page: 'admin', param: '7' });
   });
 });
+
+describe('Poem form draft autosave', () => {
+  const { draftKey, loadDraft, syncDraft, clearDraft, formValuesEqual } = require('./static/js/form-draft.js');
+  const memoryStorage = () => {
+    const m = new Map();
+    return { getItem: k => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, v), removeItem: k => m.delete(k) };
+  };
+  const base = { title: 'Осень', body: 'Листья', tags: 'осень, лес', is_draft: 0 };
+
+  test('keys differ for new poem and edited poem', () => {
+    expect(draftKey(null)).not.toBe(draftKey(46));
+    expect(draftKey(46)).toBe(draftKey('46'));
+  });
+
+  test('changed form is saved and can be loaded back', () => {
+    const s = memoryStorage();
+    expect(syncDraft(s, 46, { ...base, body: 'Листья падают' }, base)).toBe(true);
+    const d = loadDraft(s, 46);
+    expect(d.body).toBe('Листья падают');
+    expect(typeof d.savedAt).toBe('number');
+  });
+
+  test('form equal to the saved poem clears the draft', () => {
+    const s = memoryStorage();
+    syncDraft(s, 46, { ...base, body: 'x' }, base);
+    expect(syncDraft(s, 46, { ...base }, base)).toBe(false);
+    expect(loadDraft(s, 46)).toBeNull();
+  });
+
+  test('empty new-poem form leaves no draft', () => {
+    const s = memoryStorage();
+    const empty = { title: '', body: '', tags: '', is_draft: 0 };
+    expect(syncDraft(s, null, empty, empty)).toBe(false);
+    expect(loadDraft(s, null)).toBeNull();
+  });
+
+  test('drafts of different poems do not mix', () => {
+    const s = memoryStorage();
+    syncDraft(s, 1, { ...base, body: 'один' }, base);
+    syncDraft(s, 2, { ...base, body: 'два' }, base);
+    expect(loadDraft(s, 1).body).toBe('один');
+    clearDraft(s, 1);
+    expect(loadDraft(s, 1)).toBeNull();
+    expect(loadDraft(s, 2).body).toBe('два');
+  });
+
+  test('corrupted JSON and failing storage give no draft instead of throwing', () => {
+    const s = memoryStorage();
+    s.setItem(draftKey(46), '{not json');
+    expect(loadDraft(s, 46)).toBeNull();
+    const broken = { getItem() { throw new Error('denied'); }, setItem() { throw new Error('quota'); }, removeItem() { throw new Error('denied'); } };
+    expect(loadDraft(broken, 46)).toBeNull();
+    expect(syncDraft(broken, 46, { ...base, body: 'x' }, base)).toBe(false);
+    expect(() => clearDraft(broken, 46)).not.toThrow();
+  });
+
+  test('formValuesEqual compares fields as strings', () => {
+    expect(formValuesEqual({ ...base, is_draft: '0' }, base)).toBe(true);
+    expect(formValuesEqual({ ...base, tags: 'осень' }, base)).toBe(false);
+  });
+});

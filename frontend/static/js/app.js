@@ -527,6 +527,7 @@ function showPoemForm(poem = null) {
   form.style.display = '';
   form.innerHTML = `
     <div class="poem-form">
+      <div id="pf-draft-notice"></div>
       <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 1.5rem;">
         <h3 style="font-family:'IM Fell English',serif;font-size:1.4rem;margin:0">${poem ? t('admin.editPoemTitle') : t('admin.newPoemTitle')}</h3>
         <label style="display: flex; align-items: center; gap: 0.5rem; margin: 0; font-family: 'Montserrat', sans-serif; font-size: 0.7rem; font-weight: 500; letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); width: 20%;">
@@ -554,12 +555,67 @@ function showPoemForm(poem = null) {
       ${renderAiPanel(editingPoemId)}
       <div class="poem-form-actions">
         <button class="btn-primary" onclick="savePoem()">${poem ? t('admin.form.save') : t('admin.form.publish')}</button>
-        <button class="btn-secondary" onclick="closePoemForm()">${t('admin.form.cancel')}</button>
+        <button class="btn-secondary" onclick="cancelPoemForm()">${t('admin.form.cancel')}</button>
       </div>
     </div>
   `;
+  initFormDraft(poem);
   if (editingPoemId) { refreshAiUsage(); loadAiFix(editingPoemId); loadAiCritique(editingPoemId); }
   form.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+// ─── FORM DRAFT AUTOSAVE (browser localStorage; the image file is not kept) ───
+let poemFormBase = null;  // form values of the stored poem; a draft is kept only while the form differs
+let draftTimer = null;
+
+function readFormValues() {
+  return {
+    title: document.getElementById('pf-title').value,
+    body: document.getElementById('pf-body').value,
+    tags: document.getElementById('pf-tags').value,
+    is_draft: document.getElementById('pf-draft').checked ? 1 : 0,
+  };
+}
+
+function scheduleDraftSave() {
+  clearTimeout(draftTimer);
+  const id = editingPoemId;
+  draftTimer = setTimeout(() => {
+    if (document.getElementById('pf-title') && id === editingPoemId) syncDraft(localStorage, id, readFormValues(), poemFormBase);
+  }, 500);
+}
+
+function initFormDraft(poem) {
+  clearTimeout(draftTimer);
+  poemFormBase = { title: poem?.title || '', body: poem?.body || '', tags: (poem?.tags || []).join(', '), is_draft: poem?.is_draft ? 1 : 0 };
+  const saved = loadDraft(localStorage, editingPoemId);
+  if (saved && !formValuesEqual(saved, poemFormBase)) {
+    document.getElementById('pf-title').value = saved.title ?? '';
+    document.getElementById('pf-body').value = saved.body ?? '';
+    document.getElementById('pf-tags').value = saved.tags ?? '';
+    document.getElementById('pf-draft').checked = !!Number(saved.is_draft);
+    document.getElementById('pf-draft-notice').innerHTML = `
+      <p style="margin:0 0 1rem;padding:0.6rem 0.9rem;border:1px solid var(--border);font-size:0.85rem">
+        ${esc(t('admin.form.draftRestored', { date: new Date(saved.savedAt).toLocaleString() }))}
+        <button class="btn-secondary btn-small" type="button" onclick="discardFormDraft()">${t('admin.form.draftDiscard')}</button>
+      </p>`;
+  } else if (saved) {
+    clearDraft(localStorage, editingPoemId);
+  }
+  ['pf-title', 'pf-body', 'pf-tags'].forEach(id => document.getElementById(id).addEventListener('input', scheduleDraftSave));
+  document.getElementById('pf-draft').addEventListener('change', scheduleDraftSave);
+}
+
+function discardFormDraft() {
+  clearTimeout(draftTimer);
+  clearDraft(localStorage, editingPoemId);
+  if (editingPoemId) openPoemById(editingPoemId); else showPoemForm();
+}
+
+function cancelPoemForm() {
+  clearTimeout(draftTimer);
+  clearDraft(localStorage, editingPoemId);
+  closePoemForm();
 }
 
 function hidePoemForm() {
@@ -627,6 +683,8 @@ async function savePoem() {
       }
     }
 
+    clearTimeout(draftTimer);
+    clearDraft(localStorage, editingPoemId);
     closePoemForm();
     loadAdminPoems();
   } catch(e) { toast(t('admin.saveError'), true); }
@@ -1036,6 +1094,8 @@ function aiApplyFix(jobId) {
     if (res.poem) {
       document.getElementById('pf-title').value = res.poem.title || '';
       document.getElementById('pf-body').value = res.poem.body || '';
+      poemFormBase = { ...poemFormBase, title: res.poem.title || '', body: res.poem.body || '' };
+      scheduleDraftSave();  // keeps any other unsaved edits (tags, draft flag) as a draft
     }
     document.getElementById('ai-fix-box').innerHTML = '';
     toast(t('admin.ai.applied'));
