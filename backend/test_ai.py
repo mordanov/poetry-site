@@ -525,3 +525,224 @@ async def test_fix_invalid_reply_fails_job(ai_env, client, db_session, admin_tok
     _fake_chat(monkeypatch, {"unexpected": 1})
     job_id = await _run_fix(client, admin_token, poem.id, ai_env)
     assert (await _get_job(client, admin_token, job_id)).json()["status"] == "failed"
+
+
+# ── Task 7: critic ───────────────────────────────────────────────────────────
+from models import CriticSummary, PoemCritique
+
+CRITIQUE_REPLY = {
+    "structure": {"score": 7, "comment": "ритм ровный"},
+    "style": {"score": 6, "comment": "штампы"},
+    "imagery": {"score": 8, "comment": "свежо"},
+    "strengths": ["образ осени"], "weaknesses": ["финал"], "advice": ["сократить"],
+    "in_context": "как раньше", "updated_summary": "UPDATED",
+}
+
+
+def _critic_chat(monkeypatch, critique=None):
+    """Route fake model replies by system prompt; returns the list of calls (system, user)."""
+    from ai import client, prompts
+    calls = []
+
+    async def fake(model, system, user, timeout=90):
+        calls.append((system, user))
+        if system == prompts.SUMMARY_BATCH_SYSTEM:
+            return client.ChatResult({"summary": "BATCH"}, 100, 50)
+        if system == prompts.SUMMARY_MERGE_SYSTEM:
+            return client.ChatResult({"summary": "MERGED"}, 100, 50)
+        if system == prompts.CRITIC_SYSTEM:
+            return client.ChatResult(critique if critique is not None else CRITIQUE_REPLY, 100, 50)
+        raise AssertionError("unexpected prompt")
+    monkeypatch.setattr(client, "chat_json", fake)
+    return calls
+
+
+async def _seed_summary(db, covered=(), version=1, text="SUMMARY"):
+    import json as _j
+    db.add(CriticSummary(version=version, summary=text, covered_poem_ids=_j.dumps(list(covered))))
+    await db.commit()
+
+
+async def _bootstrap(client, token, ai_env):
+    r = await client.post("/api/ai/critic/bootstrap", headers=_auth(token))
+    if r.status_code != 202:
+        return r, None
+    await ai_env.join(r.json()["job_id"])
+    return r, (await _get_job(client, token, r.json()["job_id"])).json()
+
+
+async def _summary(client, token):
+    return (await client.get("/api/ai/critic/summary", headers=_auth(token)))
+
+
+def test_batch_poems_splits_by_size():
+    from ai.critic import batch_poems
+    poems = [(i, "t", "x" * 10) for i in range(5)]  # 11 chars each
+    batches = batch_poems(poems, max_chars=25)
+    assert [len(b) for b in batches] == [2, 2, 1]
+
+
+def test_batch_poems_oversized_poem_gets_own_batch():
+    from ai.critic import batch_poems
+    poems = [(1, "t", "a"), (2, "t", "x" * 100), (3, "t", "b")]
+    batches = batch_poems(poems, max_chars=20)
+    assert [[p[0] for p in b] for b in batches] == [[1], [2], [3]]
+
+
+@pytest.mark.asyncio
+async def test_bootstrap_excludes_drafts_and_creates_summary_v1(ai_env, client, db_session, admin_token, monkeypatch):
+    p1 = await _make_poem(db_session, title="Один", body="первый")
+    p2 = await _make_poem(db_session, title="Два", body="второй")
+    d = await _make_poem(db_session, title="Черновик", body="секрет", is_draft=True)
+    calls = _critic_chat(monkeypatch)
+    _, job = await _bootstrap(client, admin_token, ai_env)
+    assert job["status"] == "done", job
+    s = (await _summary(client, admin_token)).json()
+    assert s["version"] == 1 and s["summary"] == "BATCH" and s["covered_count"] == 2
+    assert all("секрет" not in user for _, user in calls)
+    row = (await db_session.execute(__import__("sqlalchemy").select(CriticSummary))).scalar_one()
+    assert sorted(json.loads(row.covered_poem_ids)) == sorted([p1.id, p2.id])
+    assert d.id not in json.loads(row.covered_poem_ids)
+
+
+@pytest.mark.asyncio
+async def test_bootstrap_catches_up_only_uncovered_poems(ai_env, client, db_session, admin_token, monkeypatch):
+    p1 = await _make_poem(db_session, body="первый")
+    calls = _critic_chat(monkeypatch)
+    await _bootstrap(client, admin_token, ai_env)
+    was_draft = await _make_poem(db_session, body="бывший черновик", is_draft=True)
+    new = await _make_poem(db_session, body="новый стих")
+    was_draft.is_draft = False
+    await db_session.commit()
+    calls.clear()
+    _, job = await _bootstrap(client, admin_token, ai_env)
+    assert job["status"] == "done", job
+    s = (await _summary(client, admin_token)).json()
+    assert s["version"] == 2 and s["covered_count"] == 3 and s["summary"] == "MERGED"
+    texts = " ".join(u for _, u in calls)
+    assert "новый стих" in texts and "бывший черновик" in texts
+    assert "первый" not in texts  # already covered, not re-sent
+    assert "BATCH" in texts  # previous summary goes into the merge
+
+
+@pytest.mark.asyncio
+async def test_bootstrap_oversized_poem_is_not_lost(ai_env, client, db_session, admin_token, monkeypatch):
+    big = await _make_poem(db_session, body="я" * 40000)
+    small = await _make_poem(db_session, body="короткий")
+    calls = _critic_chat(monkeypatch)
+    _, job = await _bootstrap(client, admin_token, ai_env)
+    assert job["status"] == "done", job
+    assert (await _summary(client, admin_token)).json()["covered_count"] == 2
+    assert len(calls) == 3  # two batches + one merge
+
+
+@pytest.mark.asyncio
+async def test_bootstrap_without_published_poems_409_and_no_openai_call(ai_env, client, db_session, admin_token, monkeypatch):
+    await _make_poem(db_session, is_draft=True)
+    calls = _critic_chat(monkeypatch)
+    r, _ = await _bootstrap(client, admin_token, ai_env)
+    assert r.status_code == 409
+    assert calls == []
+
+
+@pytest.mark.asyncio
+async def test_critique_without_summary_409(ai_env, client, db_session, admin_token, monkeypatch):
+    poem = await _make_poem(db_session)
+    calls = _critic_chat(monkeypatch)
+    r = await client.post(f"/api/ai/poems/{poem.id}/critique", headers=_auth(admin_token))
+    assert r.status_code == 409
+    assert calls == []
+
+
+async def _critique(client, token, poem_id, ai_env):
+    r = await client.post(f"/api/ai/poems/{poem_id}/critique", headers=_auth(token))
+    assert r.status_code == 202, r.text
+    await ai_env.join(r.json()["job_id"])
+    return (await _get_job(client, token, r.json()["job_id"])).json()
+
+
+@pytest.mark.asyncio
+async def test_critique_new_published_poem_updates_summary(ai_env, client, db_session, admin_token, monkeypatch):
+    poem = await _make_poem(db_session)
+    await _seed_summary(db_session)
+    calls = _critic_chat(monkeypatch)
+    job = await _critique(client, admin_token, poem.id, ai_env)
+    assert job["status"] == "done", job
+    assert "update_summary: true" in calls[0][1] and "SUMMARY" in calls[0][1]
+    s = (await _summary(client, admin_token)).json()
+    assert s["version"] == 2 and s["summary"] == "UPDATED" and s["covered_count"] == 1
+    crit = (await client.get(f"/api/ai/poems/{poem.id}/critiques", headers=_auth(admin_token))).json()
+    assert len(crit) == 1 and crit[0]["summary_version"] == 1
+    assert crit[0]["critique"]["structure"]["score"] == 7
+
+
+@pytest.mark.asyncio
+async def test_critique_covered_poem_does_not_update_summary(ai_env, client, db_session, admin_token, monkeypatch):
+    poem = await _make_poem(db_session)
+    await _seed_summary(db_session, covered=[poem.id])
+    calls = _critic_chat(monkeypatch)
+    job = await _critique(client, admin_token, poem.id, ai_env)
+    assert job["status"] == "done", job
+    assert "update_summary: false" in calls[0][1]
+    assert (await _summary(client, admin_token)).json()["version"] == 1
+
+
+@pytest.mark.asyncio
+async def test_critique_of_draft_does_not_update_summary(ai_env, client, db_session, admin_token, monkeypatch):
+    poem = await _make_poem(db_session, is_draft=True)
+    await _seed_summary(db_session)
+    _critic_chat(monkeypatch)
+    job = await _critique(client, admin_token, poem.id, ai_env)
+    assert job["status"] == "done", job
+    s = (await _summary(client, admin_token)).json()
+    assert s["version"] == 1 and s["covered_count"] == 0
+
+
+@pytest.mark.asyncio
+async def test_deleted_poem_stays_in_summary(ai_env, client, db_session, admin_token, monkeypatch):
+    poem = await _make_poem(db_session)
+    _critic_chat(monkeypatch)
+    await _bootstrap(client, admin_token, ai_env)
+    await db_session.delete(await db_session.get(Poem, poem.id))
+    await db_session.commit()
+    s = (await _summary(client, admin_token)).json()
+    assert s["version"] == 1 and s["covered_count"] == 1
+
+
+@pytest.mark.asyncio
+async def test_critic_invalid_json_fails_job(ai_env, client, db_session, admin_token, monkeypatch):
+    from ai import client as ai_client
+    poem = await _make_poem(db_session)
+    await _seed_summary(db_session)
+
+    async def bad(model, system, user, timeout=90):
+        raise ai_client.AiError("model returned invalid JSON")
+    monkeypatch.setattr(ai_client, "chat_json", bad)
+    job = await _critique(client, admin_token, poem.id, ai_env)
+    assert job["status"] == "failed" and "invalid JSON" in job["error"]
+
+
+@pytest.mark.asyncio
+async def test_critic_reply_without_scores_fails_job(ai_env, client, db_session, admin_token, monkeypatch):
+    poem = await _make_poem(db_session)
+    await _seed_summary(db_session)
+    _critic_chat(monkeypatch, critique={"hello": 1})
+    job = await _critique(client, admin_token, poem.id, ai_env)
+    assert job["status"] == "failed"
+
+
+@pytest.mark.asyncio
+async def test_critiques_not_tied_to_poem_versions(ai_env, client, db_session, admin_token, monkeypatch):
+    poem = await _make_poem(db_session)
+    await _seed_summary(db_session, covered=[poem.id])
+    _critic_chat(monkeypatch)
+    await _critique(client, admin_token, poem.id, ai_env)
+    r = await client.put(f"/api/poems/{poem.id}", json={"body": "новый текст"}, headers=_auth(admin_token))
+    assert r.status_code == 200, r.text
+    crit = (await client.get(f"/api/ai/poems/{poem.id}/critiques", headers=_auth(admin_token))).json()
+    assert len(crit) == 1
+
+
+@pytest.mark.asyncio
+async def test_summary_404_when_none(client, admin_token):
+    assert (await _summary(client, admin_token)).status_code == 404
