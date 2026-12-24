@@ -34,3 +34,7 @@ Copy `.env.example` to `.env` and set:
 **Русская версия:** `documentation/ru/SETUP_LOCAL.md`
 
 *Last updated: March 18, 2026*
+
+## AI advice (optional)
+
+Set `OPENAI_API_KEY`, the three `OPENAI_MODEL_*` names, the `AI_PRICE_*` prices and the `AI_DAILY_*` limits in `.env` (see `.env.example` and the "AI advice" section of the main README). Run a single uvicorn process.
