@@ -283,3 +283,39 @@ async def test_usage_endpoint(client, admin_token):
     r = await client.get("/api/ai/usage", headers={"Authorization": f"Bearer {admin_token}"})
     assert r.status_code == 200
     assert set(r.json()) == {"spent_usd", "budget_usd", "calls", "max_calls"}
+
+
+# ── Task 4: client parsing and snapshot helper ───────────────────────────────
+
+def test_parse_json_text_plain():
+    from ai.client import parse_json_text
+    assert parse_json_text('{"a": 1}') == {"a": 1}
+
+
+def test_parse_json_text_strips_code_fence():
+    from ai.client import parse_json_text
+    assert parse_json_text('```json\n{"a": "б"}\n```') == {"a": "б"}
+
+
+@pytest.mark.parametrize("text", ["not json", "", "[1, 2]"])
+def test_parse_json_text_invalid_raises_ai_error(text):
+    from ai.client import parse_json_text, AiError
+    with pytest.raises(AiError):
+        parse_json_text(text)
+
+
+@pytest.mark.asyncio
+async def test_snapshot_poem_adds_next_version(db_session):
+    from sqlalchemy import select
+    from models import PoemVersion
+    from routers.poems import snapshot_poem
+    poem = Poem(title="t", body="old", image_filename="a.jpg")
+    db_session.add(poem)
+    await db_session.commit()
+    await snapshot_poem(db_session, poem)
+    await snapshot_poem(db_session, poem)
+    await db_session.commit()
+    versions = (await db_session.execute(
+        select(PoemVersion).where(PoemVersion.poem_id == poem.id).order_by(PoemVersion.version_number))).scalars().all()
+    assert [v.version_number for v in versions] == [1, 2]
+    assert versions[0].body == "old" and versions[0].image_filename == "a.jpg"
