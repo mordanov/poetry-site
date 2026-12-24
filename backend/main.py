@@ -17,7 +17,7 @@ logging.basicConfig(
 )
 
 from database import init_db
-from routers import poems, about, comments, auth, webhooks
+from routers import poems, about, comments, auth
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -43,7 +43,6 @@ app.include_router(auth.router, prefix="/api/auth", tags=["auth"])
 app.include_router(poems.router, prefix="/api/poems", tags=["poems"])
 app.include_router(about.router, prefix="/api/about", tags=["about"])
 app.include_router(comments.router, prefix="/api/comments", tags=["comments"])
-app.include_router(webhooks.router, prefix="/api/webhooks", tags=["webhooks"])
 
 @app.get("/api/health")
 def health():
