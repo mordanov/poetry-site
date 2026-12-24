@@ -416,3 +416,112 @@ async def test_image_invalid_bytes_fails_cleanly(ai_env, client, db_session, adm
     assert body["status"] == "failed" and body["error"]
     await db_session.refresh(poem)
     assert poem.image_filename is None
+
+
+# ── Task 6: grammar fix ──────────────────────────────────────────────────────
+
+def _fake_chat(monkeypatch, data, tokens=(1000, 500)):
+    from ai import client
+    calls = []
+
+    async def fake(model, system, user, timeout=90):
+        calls.append((model, system, user))
+        return client.ChatResult(data=data, input_tokens=tokens[0], output_tokens=tokens[1])
+    monkeypatch.setattr(client, "chat_json", fake)
+    return calls
+
+
+FIX_REPLY = {
+    "corrected_title": "Осень",
+    "corrected_body": "Листья падают,\nтихо спят",
+    "changes": [{"before": "Листья падают", "after": "Листья падают,", "reason": "запятая"}],
+}
+
+
+async def _run_fix(client, token, poem_id, ai_env):
+    r = await client.post(f"/api/ai/poems/{poem_id}/fix", headers=_auth(token))
+    assert r.status_code == 202, r.text
+    job_id = r.json()["job_id"]
+    await ai_env.join(job_id)
+    return job_id
+
+
+@pytest.mark.asyncio
+async def test_fix_job_returns_changes_without_touching_poem(ai_env, client, db_session, admin_token, monkeypatch):
+    poem = await _make_poem(db_session, title="Осень", body="Листья падают\nтихо спят")
+    calls = _fake_chat(monkeypatch, FIX_REPLY)
+    job_id = await _run_fix(client, admin_token, poem.id, ai_env)
+    body = (await _get_job(client, admin_token, job_id)).json()
+    assert body["status"] == "done"
+    assert body["result"]["changes"] == FIX_REPLY["changes"]
+    assert body["result"]["applied"] is False
+    assert body["cost_usd"] > 0
+    await db_session.refresh(poem)
+    assert poem.body == "Листья падают\nтихо спят"
+    assert "Листья падают" in calls[0][2]
+
+
+@pytest.mark.asyncio
+async def test_apply_creates_version_and_updates_poem(ai_env, client, db_session, admin_token, monkeypatch):
+    from sqlalchemy import select
+    from models import PoemVersion
+    poem = await _make_poem(db_session, title="Осень", body="Листья падают\nтихо спят")
+    _fake_chat(monkeypatch, FIX_REPLY)
+    job_id = await _run_fix(client, admin_token, poem.id, ai_env)
+    r = await client.post(f"/api/ai/jobs/{job_id}/apply", headers=_auth(admin_token))
+    assert r.status_code == 200, r.text
+    await db_session.refresh(poem)
+    assert poem.body == FIX_REPLY["corrected_body"]  # line breaks kept byte for byte
+    versions = (await db_session.execute(select(PoemVersion).where(PoemVersion.poem_id == poem.id))).scalars().all()
+    assert [v.body for v in versions] == ["Листья падают\nтихо спят"]
+    assert (await _get_job(client, admin_token, job_id)).json()["result"]["applied"] is True
+
+
+@pytest.mark.asyncio
+async def test_apply_conflict_when_poem_edited_after_job(ai_env, client, db_session, admin_token, monkeypatch):
+    poem = await _make_poem(db_session, title="Осень", body="Листья падают\nтихо спят")
+    _fake_chat(monkeypatch, FIX_REPLY)
+    job_id = await _run_fix(client, admin_token, poem.id, ai_env)
+    poem.body = "совсем другой текст"
+    await db_session.commit()
+    r = await client.post(f"/api/ai/jobs/{job_id}/apply", headers=_auth(admin_token))
+    assert r.status_code == 409
+
+
+@pytest.mark.asyncio
+async def test_apply_twice_conflicts(ai_env, client, db_session, admin_token, monkeypatch):
+    poem = await _make_poem(db_session, title="Осень", body="Листья падают\nтихо спят")
+    _fake_chat(monkeypatch, FIX_REPLY)
+    job_id = await _run_fix(client, admin_token, poem.id, ai_env)
+    assert (await client.post(f"/api/ai/jobs/{job_id}/apply", headers=_auth(admin_token))).status_code == 200
+    assert (await client.post(f"/api/ai/jobs/{job_id}/apply", headers=_auth(admin_token))).status_code == 409
+
+
+@pytest.mark.asyncio
+async def test_apply_rejects_non_fix_job(ai_env, client, db_session, admin_token):
+    db_session.add(_job(kind="image", status="done"))
+    await db_session.commit()
+    r = await client.post("/api/ai/jobs/1/apply", headers=_auth(admin_token))
+    assert r.status_code == 400
+    assert (await client.post("/api/ai/jobs/99/apply", headers=_auth(admin_token))).status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_apply_unchanged_creates_no_version(ai_env, client, db_session, admin_token, monkeypatch):
+    from sqlalchemy import select
+    from models import PoemVersion
+    poem = await _make_poem(db_session, title="Осень", body="Всё верно")
+    _fake_chat(monkeypatch, {"corrected_title": "Осень", "corrected_body": "Всё верно", "changes": []})
+    job_id = await _run_fix(client, admin_token, poem.id, ai_env)
+    r = await client.post(f"/api/ai/jobs/{job_id}/apply", headers=_auth(admin_token))
+    assert r.status_code == 200 and r.json()["unchanged"] is True
+    versions = (await db_session.execute(select(PoemVersion))).scalars().all()
+    assert versions == []
+
+
+@pytest.mark.asyncio
+async def test_fix_invalid_reply_fails_job(ai_env, client, db_session, admin_token, monkeypatch):
+    poem = await _make_poem(db_session)
+    _fake_chat(monkeypatch, {"unexpected": 1})
+    job_id = await _run_fix(client, admin_token, poem.id, ai_env)
+    assert (await _get_job(client, admin_token, job_id)).json()["status"] == "failed"
