@@ -373,3 +373,39 @@ describe('i18n key parity', () => {
     expect(load('en')).toContain('admin.ai.title');
   });
 });
+
+describe('Routing helpers', () => {
+  const { parseRoute, routeUrl } = require('./static/js/route.js');
+
+  test.each([
+    ['/', { page: 'home', param: null }],
+    ['', { page: 'home', param: null }],
+    ['/poems', { page: 'poems', param: null }],
+    ['/poems/abc-123', { page: 'poem', param: 'abc-123' }],
+    ['/about', { page: 'about', param: null }],
+    ['/admin', { page: 'admin', param: null }],
+    ['/admin/poems/new', { page: 'admin', param: 'new' }],
+    ['/admin/poems/46', { page: 'admin', param: '46' }],
+    ['/admin/poems/46/', { page: 'admin', param: '46' }],
+    ['/admin/unknown', { page: 'admin', param: null }],
+    ['/nope', { page: 'home', param: null }],
+  ])('parseRoute(%s)', (path, expected) => {
+    expect(parseRoute(path)).toEqual(expected);
+  });
+
+  test.each([
+    ['home', null, '/'],
+    ['poems', null, '/poems'],
+    ['poem', 'abc', '/poems/abc'],
+    ['about', null, '/about'],
+    ['admin', null, '/admin'],
+    ['admin', 'new', '/admin/poems/new'],
+    ['admin', 46, '/admin/poems/46'],
+  ])('routeUrl(%s, %s)', (page, param, url) => {
+    expect(routeUrl(page, param)).toBe(url);
+  });
+
+  test('routeUrl and parseRoute round-trip for admin edit', () => {
+    expect(parseRoute(routeUrl('admin', 7))).toEqual({ page: 'admin', param: '7' });
+  });
+});

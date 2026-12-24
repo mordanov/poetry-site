@@ -96,7 +96,7 @@
       </div>
       <div id="admin-poems" class="admin-panel">
         <div style="display:flex;gap:0.5rem;margin-bottom:1rem;flex-wrap:wrap">
-          <button class="btn-primary" onclick="showPoemForm()" data-i18n="admin.newPoem">+ New Poem</button>
+          <button class="btn-primary" onclick="navigate('admin', true, 'new')" data-i18n="admin.newPoem">+ New Poem</button>
           <button class="btn-secondary" onclick="exportPoems()" data-i18n="admin.exportPoems">📥 Export Poems</button>
           <button class="btn-secondary" onclick="showImportPoems()" data-i18n="admin.importPoems">📤 Import Poems</button>
           <button class="btn-secondary" onclick="aiBootstrap(this)" data-i18n="admin.ai.analyzeAll">📚 Analyze everything</button>
@@ -150,6 +150,7 @@
 <div id="toast" class="toast"></div>
 
 <script src="/static/js/ai-poll.js"></script>
+<script src="/static/js/route.js"></script>
 <script src="/static/js/app.js"></script>
 </body>
 </html>

@@ -106,13 +106,8 @@ document.addEventListener('DOMContentLoaded', async () => {
 
 // ─── ROUTING ──────────────────────────────────────────────────────────────────
 function handleRoute() {
-  const path = location.pathname;
-  if (path === '/' || path === '') navigate('home', false);
-  else if (path === '/poems') navigate('poems', false);
-  else if (path.startsWith('/poems/')) navigate('poem', false, path.split('/')[2]);
-  else if (path === '/about') navigate('about', false);
-  else if (path === '/admin') navigate('admin', false);
-  else navigate('home', false);
+  const { page, param } = parseRoute(location.pathname);
+  navigate(page, false, param);
 }
 
 function navigate(page, push = true, param = null) {
@@ -127,12 +122,9 @@ function navigate(page, push = true, param = null) {
   if (link) link.classList.add('active');
 
   if (push) {
-    let url = '/';
-    if (page === 'poems') url = '/poems';
-    else if (page === 'poem') url = `/poems/${param}`;
-    else if (page === 'about') url = '/about';
-    else if (page === 'admin') url = '/admin';
-    history.pushState({page, param}, '', url);
+    const url = routeUrl(page, param);
+    // opening the form that is already in the address bar (e.g. after restoring a version) adds no history entry
+    if (url !== location.pathname) history.pushState({page, param}, '', url);
   }
 
   window.scrollTo(0, 0);
@@ -145,6 +137,9 @@ function navigate(page, push = true, param = null) {
     if (!token) { showLoginModal(); return; }
     loadAdminPoems();
     loadAboutForm();
+    if (param === 'new') showPoemForm();
+    else if (param) openPoemById(param);
+    else hidePoemForm();
   }
 }
 
@@ -178,7 +173,7 @@ async function login(e) {
     updateAuthUI();
     closeModal();
     toast(t('auth.welcome'));
-    navigate('admin');
+    if (location.pathname.startsWith('/admin')) handleRoute(); else navigate('admin');
   } catch (e) {
     err.textContent = e.message;
   }
@@ -567,22 +562,27 @@ function showPoemForm(poem = null) {
   form.scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
-function closePoemForm() {
+function hidePoemForm() {
   document.getElementById('admin-poem-form').style.display = 'none';
   editingPoemId = null;
 }
 
-async function openEditPoem(id) {
+function closePoemForm() {
+  hidePoemForm();
+  if (location.pathname !== '/admin') history.pushState({page: 'admin', param: null}, '', '/admin');
+}
+
+async function openPoemById(id) {
   try {
-    const poem = await apiFetch(`/poems/${id}`);
-    // If we're on poem detail page, go to admin
-    if (document.getElementById('page-admin').classList.contains('active')) {
-      showPoemForm(poem);
-    } else {
-      navigate('admin');
-      setTimeout(() => showPoemForm(poem), 100);
-    }
-  } catch(e) { toast(t('admin.loadError'), true); }
+    showPoemForm(await apiFetch(`/poems/${id}`));
+  } catch (e) {
+    toast(t('admin.loadError'), true);
+    closePoemForm();
+  }
+}
+
+function openEditPoem(id) {
+  navigate('admin', true, id);
 }
 
 async function savePoem() {
