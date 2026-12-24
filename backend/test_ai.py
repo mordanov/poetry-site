@@ -29,16 +29,19 @@ async def override_get_db():
         yield session
 
 
-app.dependency_overrides[get_db] = override_get_db
-
 
 @pytest_asyncio.fixture(autouse=True)
 async def setup_database():
+    # test_main.py also overrides get_db at import time; scope ours to this module's tests
+    previous = app.dependency_overrides.get(get_db)
+    app.dependency_overrides[get_db] = override_get_db
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
     yield
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.drop_all)
+    if previous is not None:
+        app.dependency_overrides[get_db] = previous
 
 
 @pytest_asyncio.fixture
@@ -154,3 +157,129 @@ def test_estimate_image_cost(monkeypatch):
     from ai.budget import estimate_image_cost
     monkeypatch.setenv("AI_PRICE_IMAGE_EACH", "0.07")
     assert estimate_image_cost() == pytest.approx(0.07)
+
+
+# ── Task 3: job runner and endpoints ─────────────────────────────────────────
+import asyncio
+import json
+
+
+@pytest.fixture
+def ai_env(monkeypatch):
+    """API key set, background jobs use the test database."""
+    monkeypatch.setenv("OPENAI_API_KEY", "test-key")
+    from ai import jobs
+    monkeypatch.setattr(jobs, "session_factory", TestingSessionLocal)
+    return jobs
+
+
+def _worker(result=None, **kw):
+    from ai.jobs import Outcome
+
+    async def w(db, job):
+        return Outcome(result=result or {"ok": True}, **kw)
+    return w
+
+
+async def _get_job(client, token, job_id):
+    return await client.get(f"/api/ai/jobs/{job_id}", headers={"Authorization": f"Bearer {token}"})
+
+
+@pytest.mark.asyncio
+async def test_submit_runs_worker_and_stores_result(ai_env, client, db_session, admin_token):
+    job = await ai_env.submit(db_session, "fix", None, 0.01,
+                              _worker({"x": 1}, input_tokens=5, output_tokens=7, cost_usd=0.02))
+    await ai_env.join(job.id)
+    body = (await _get_job(client, admin_token, job.id)).json()
+    assert body["status"] == "done"
+    assert body["result"] == {"x": 1}
+    assert body["cost_usd"] == pytest.approx(0.02)
+
+
+@pytest.mark.asyncio
+async def test_failed_worker_marks_failed_with_error(ai_env, client, db_session, admin_token):
+    async def boom(db, job):
+        raise RuntimeError("model exploded")
+
+    job = await ai_env.submit(db_session, "fix", None, 0.01, boom)
+    await ai_env.join(job.id)
+    body = (await _get_job(client, admin_token, job.id)).json()
+    assert body["status"] == "failed"
+    assert "model exploded" in body["error"]
+    assert body["cost_usd"] == 0
+
+
+@pytest.mark.asyncio
+async def test_second_identical_submit_gets_409(ai_env, db_session):
+    gate = asyncio.Event()
+
+    async def slow(db, job):
+        await gate.wait()
+        return ai_env.Outcome(result={})
+
+    first = await ai_env.submit(db_session, "fix", 7, 0.01, slow)
+    with pytest.raises(HTTPException) as e:
+        await ai_env.submit(db_session, "fix", 7, 0.01, slow)
+    assert e.value.status_code == 409
+    gate.set()
+    await ai_env.join(first.id)
+
+
+@pytest.mark.asyncio
+async def test_critic_jobs_are_serialized_globally(ai_env, db_session):
+    gate = asyncio.Event()
+
+    async def slow(db, job):
+        await gate.wait()
+        return ai_env.Outcome(result={})
+
+    first = await ai_env.submit(db_session, "critique", 1, 0.01, slow)
+    with pytest.raises(HTTPException) as e:
+        await ai_env.submit(db_session, "bootstrap", None, 0.01, slow)
+    assert e.value.status_code == 409
+    gate.set()
+    await ai_env.join(first.id)
+
+
+@pytest.mark.asyncio
+async def test_missing_api_key_gives_503(ai_env, db_session, monkeypatch):
+    monkeypatch.delenv("OPENAI_API_KEY")
+    with pytest.raises(HTTPException) as e:
+        await ai_env.submit(db_session, "fix", None, 0.01, _worker())
+    assert e.value.status_code == 503
+
+
+@pytest.mark.asyncio
+async def test_submit_over_budget_gives_429(ai_env, db_session):
+    with pytest.raises(HTTPException) as e:
+        await ai_env.submit(db_session, "fix", None, 5.0, _worker())
+    assert e.value.status_code == 429
+
+
+@pytest.mark.asyncio
+async def test_fail_interrupted_marks_active_jobs(ai_env, db_session):
+    db_session.add(_job(status="running"))
+    db_session.add(_job(status="queued"))
+    db_session.add(_job(status="done"))
+    await db_session.commit()
+    assert await ai_env.fail_interrupted(db_session) == 2
+    rows = (await db_session.execute(__import__("sqlalchemy").select(AiJob).where(AiJob.status == "failed"))).scalars().all()
+    assert len(rows) == 2 and all(r.error == "interrupted" for r in rows)
+
+
+@pytest.mark.asyncio
+async def test_ai_endpoints_require_admin(client):
+    assert (await client.get("/api/ai/jobs/1")).status_code == 401
+    assert (await client.get("/api/ai/usage")).status_code == 401
+
+
+@pytest.mark.asyncio
+async def test_job_not_found_404(client, admin_token):
+    assert (await _get_job(client, admin_token, 999)).status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_usage_endpoint(client, admin_token):
+    r = await client.get("/api/ai/usage", headers={"Authorization": f"Bearer {admin_token}"})
+    assert r.status_code == 200
+    assert set(r.json()) == {"spent_usd", "budget_usd", "calls", "max_calls"}

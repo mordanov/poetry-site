@@ -17,11 +17,14 @@ logging.basicConfig(
 )
 
 from database import init_db
-from routers import poems, about, comments, auth
+from routers import poems, about, comments, auth, ai as ai_router
+from ai import jobs as ai_jobs
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     await init_db()
+    async with ai_jobs.session_factory() as db:
+        await ai_jobs.fail_interrupted(db)
     yield
 
 app = FastAPI(title="Poetry Site API", lifespan=lifespan)
@@ -43,6 +46,7 @@ app.include_router(auth.router, prefix="/api/auth", tags=["auth"])
 app.include_router(poems.router, prefix="/api/poems", tags=["poems"])
 app.include_router(about.router, prefix="/api/about", tags=["about"])
 app.include_router(comments.router, prefix="/api/comments", tags=["comments"])
+app.include_router(ai_router.router, prefix="/api/ai", tags=["ai"])
 
 @app.get("/api/health")
 def health():
