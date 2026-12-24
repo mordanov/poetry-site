@@ -191,12 +191,14 @@ All admin endpoints require `Authorization: Bearer <token>` header.
 | POST | `/api/auth/login` | — | Get JWT token |
 | GET | `/api/auth/me` | ✓ | Current admin info |
 | POST | `/api/auth/change-password` | ✓ | Change password |
-| GET | `/api/poems` | — | List poems (optional `?tag=`) |
+| GET | `/api/poems` | — | List poems (optional `?tag=`, `?favorites=true`) |
 | GET | `/api/poems/tags` | — | List all tags with counts |
 | GET | `/api/poems/{id}` | — | Get single poem |
 | POST | `/api/poems` | ✓ | Create poem |
 | PUT | `/api/poems/{id}` | ✓ | Update poem |
 | DELETE | `/api/poems/{id}` | ✓ | Delete poem |
+| POST | `/api/poems/{id}/favorite` | ✓ | Add to favorites (max 10) |
+| DELETE | `/api/poems/{id}/favorite` | ✓ | Remove from favorites |
 | GET | `/api/poems/export/all` | ✓ | Export all poems as JSON |
 | POST | `/api/poems/import/all` | ✓ | Import poems from JSON |
 | GET | `/api/poems/export/comments` | ✓ | Export all comments as JSON |

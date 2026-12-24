@@ -5,6 +5,7 @@
 ## Возможности
 - CRUD стихов с тегами и UUID-ссылками
 - Черновики (видны только админу)
+- Избранное: до 10 стихов, на главной над блоком «Новое»
 - Загрузка изображения на стих (JPG/PNG, до 1MB)
 - История версий после редактирования
 - Комментарии с датой и модерацией
@@ -73,6 +74,7 @@ docker-compose up
 **Вкладка Poems:**
 - Добавление/редактирование/удаление стихов
 - Черновики видны только админу
+- Звёздочка (справа вверху открытого стиха) добавляет или убирает стих из избранного. Максимум 10; черновики в избранное добавить нельзя. Посетители видят звёздочку только для чтения
 - Загрузка одного изображения на стих (JPG/PNG, до 1MB)
 - История версий
 - **Export Poems** — ZIP со стихами, комментариями и изображениями
@@ -94,11 +96,13 @@ docker-compose up
 |--------|------|------|-------------|
 | POST | `/api/auth/login` | — | Get JWT token |
 | POST | `/api/auth/change-password` | ✓ | Change password |
-| GET | `/api/poems` | — | List poems (public only) |
+| GET | `/api/poems` | — | List poems (public only; `?favorites=true` for favorites, newest first) |
 | GET | `/api/poems/uuid/{uuid}` | — | Get poem by UUID |
 | POST | `/api/poems` | ✓ | Create poem |
 | PUT | `/api/poems/{id}` | ✓ | Update poem |
 | DELETE | `/api/poems/{id}` | ✓ | Delete poem |
+| POST | `/api/poems/{id}/favorite` | ✓ | Add to favorites (409 `favorites_limit` after 10, 400 `draft_not_allowed` for drafts) |
+| DELETE | `/api/poems/{id}/favorite` | ✓ | Remove from favorites |
 | POST | `/api/poems/{id}/image` | ✓ | Upload poem image |
 | DELETE | `/api/poems/{id}/image` | ✓ | Remove poem image |
 | GET | `/api/poems/export/poems` | ✓ | Export poems/comments/images ZIP |

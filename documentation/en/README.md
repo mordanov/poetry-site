@@ -5,6 +5,7 @@ Personal poetry site for poetry-site. Built with **FastAPI** backend, **Vanilla 
 ## Features
 - Poem CRUD with tags and UUID-based public links
 - Draft mode for admin-only visibility
+- Favorites: up to 10 poems, shown on the home page above "Latest"
 - Image upload per poem (JPG/PNG, max 1MB)
 - Version history for poem edits
 - Comments with timestamps and admin moderation
@@ -73,6 +74,7 @@ If you want to run the backend directly, use the same environment variables as D
 **Poems tab:**
 - Add, edit, delete poems.
 - Drafts are visible only to admins.
+- Star (top-right of an open poem) adds or removes it from Favorites. Max 10; drafts cannot be favorites. Visitors see a read-only star.
 - Upload one image per poem (JPG/PNG, max 1MB).
 - Version history keeps previous edits.
 - **Export Poems** downloads a ZIP with poems, comments, and images.
@@ -94,11 +96,13 @@ All admin endpoints require `Authorization: Bearer <token>`.
 |--------|------|------|-------------|
 | POST | `/api/auth/login` | — | Get JWT token |
 | POST | `/api/auth/change-password` | ✓ | Change password |
-| GET | `/api/poems` | — | List poems (public only) |
+| GET | `/api/poems` | — | List poems (public only; `?favorites=true` for favorites, newest first) |
 | GET | `/api/poems/uuid/{uuid}` | — | Get poem by UUID |
 | POST | `/api/poems` | ✓ | Create poem |
 | PUT | `/api/poems/{id}` | ✓ | Update poem |
 | DELETE | `/api/poems/{id}` | ✓ | Delete poem |
+| POST | `/api/poems/{id}/favorite` | ✓ | Add to favorites (409 `favorites_limit` after 10, 400 `draft_not_allowed` for drafts) |
+| DELETE | `/api/poems/{id}/favorite` | ✓ | Remove from favorites |
 | POST | `/api/poems/{id}/image` | ✓ | Upload poem image |
 | DELETE | `/api/poems/{id}/image` | ✓ | Remove poem image |
 | GET | `/api/poems/export/poems` | ✓ | Export poems/comments/images ZIP |
