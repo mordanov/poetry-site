@@ -3,7 +3,7 @@ SQLAlchemy ORM Models for Poetry Site
 Defines all database tables using SQLAlchemy declarative base
 """
 
-from sqlalchemy import Column, Integer, String, Text, DateTime, Boolean, ForeignKey, Table, func, UniqueConstraint
+from sqlalchemy import Column, Integer, String, Text, DateTime, Boolean, Float, ForeignKey, Table, func, UniqueConstraint
 from sqlalchemy.ext.declarative import declarative_base
 from sqlalchemy.orm import relationship
 from datetime import datetime
@@ -152,3 +152,41 @@ class PoemVersion(Base):
 
     def __repr__(self):
         return f"<PoemVersion(poem_id={self.poem_id}, version={self.version_number})>"
+
+
+class AiJob(Base):
+    __tablename__ = 'ai_jobs'
+
+    id = Column(Integer, primary_key=True, index=True)
+    kind = Column(String(20), nullable=False, index=True)  # image | fix | critique | bootstrap
+    poem_id = Column(Integer, ForeignKey('poems.id', ondelete='SET NULL'), nullable=True, index=True)
+    status = Column(String(20), nullable=False, default='queued', index=True)  # queued | running | done | failed
+    estimated_usd = Column(Float, nullable=False, default=0.0)
+    input_tokens = Column(Integer, nullable=False, default=0)
+    output_tokens = Column(Integer, nullable=False, default=0)
+    cost_usd = Column(Float, nullable=False, default=0.0)
+    result = Column(Text, nullable=True)  # JSON
+    error = Column(Text, nullable=True)
+    created_at = Column(DateTime, default=func.now(), nullable=False, index=True)
+    finished_at = Column(DateTime, nullable=True)
+
+
+class CriticSummary(Base):
+    __tablename__ = 'critic_summaries'
+
+    id = Column(Integer, primary_key=True, index=True)
+    version = Column(Integer, unique=True, nullable=False)
+    summary = Column(Text, nullable=False)
+    covered_poem_ids = Column(Text, nullable=False, default='[]')  # JSON list
+    job_id = Column(Integer, ForeignKey('ai_jobs.id', ondelete='SET NULL'), nullable=True)
+    created_at = Column(DateTime, default=func.now(), nullable=False)
+
+
+class PoemCritique(Base):
+    __tablename__ = 'poem_critiques'
+
+    id = Column(Integer, primary_key=True, index=True)
+    poem_id = Column(Integer, ForeignKey('poems.id', ondelete='CASCADE'), nullable=False, index=True)
+    summary_version = Column(Integer, nullable=False)
+    text = Column(Text, nullable=False)  # JSON
+    created_at = Column(DateTime, default=func.now(), nullable=False)

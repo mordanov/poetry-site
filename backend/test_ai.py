@@ -80,3 +80,77 @@ def test_settings_defaults_and_overrides(monkeypatch):
 async def test_webhook_route_removed(client):
     r = await client.post("/api/webhooks/leonardo/image-generated", json={})
     assert r.status_code == 404
+
+
+# ── Task 2: models and budget ────────────────────────────────────────────────
+from datetime import datetime, timedelta
+from fastapi import HTTPException
+from models import AiJob
+
+
+def _job(**kw):
+    base = dict(kind="fix", status="done", cost_usd=0.0, estimated_usd=0.0,
+                input_tokens=0, output_tokens=0)
+    base.update(kw)
+    return AiJob(**base)
+
+
+@pytest.mark.asyncio
+async def test_usage_today_counts_only_today(db_session):
+    from ai.budget import usage_today
+    db_session.add(_job(cost_usd=0.4))
+    db_session.add(_job(cost_usd=9.0, created_at=datetime.utcnow() - timedelta(days=1, hours=1)))
+    await db_session.commit()
+    u = await usage_today(db_session)
+    assert u["spent_usd"] == pytest.approx(0.4)
+    assert u["calls"] == 1
+
+
+@pytest.mark.asyncio
+async def test_usage_uses_estimate_for_running_and_cost_for_done(db_session):
+    from ai.budget import usage_today
+    db_session.add(_job(status="running", cost_usd=0.0, estimated_usd=0.3))
+    db_session.add(_job(status="queued", estimated_usd=0.2))
+    db_session.add(_job(status="done", cost_usd=0.1, estimated_usd=5.0))
+    await db_session.commit()
+    u = await usage_today(db_session)
+    assert u["spent_usd"] == pytest.approx(0.6)
+    assert u["calls"] == 3
+    assert u["budget_usd"] == 1.0 and u["max_calls"] == 30
+
+
+@pytest.mark.asyncio
+async def test_check_budget_rejects_over_budget(db_session):
+    from ai.budget import check_budget
+    db_session.add(_job(cost_usd=0.9))
+    await db_session.commit()
+    with pytest.raises(HTTPException) as e:
+        await check_budget(db_session, 0.2)
+    assert e.value.status_code == 429
+    await check_budget(db_session, 0.05)  # fits
+
+
+@pytest.mark.asyncio
+async def test_check_budget_rejects_over_call_cap(db_session, monkeypatch):
+    from ai.budget import check_budget
+    monkeypatch.setenv("AI_DAILY_MAX_CALLS", "2")
+    db_session.add(_job())
+    db_session.add(_job())
+    await db_session.commit()
+    with pytest.raises(HTTPException) as e:
+        await check_budget(db_session, 0.0)
+    assert e.value.status_code == 429
+
+
+def test_estimate_text_cost(monkeypatch):
+    from ai.budget import estimate_text_cost
+    monkeypatch.setenv("AI_PRICE_FIX_IN_PER_1M", "3.0")
+    monkeypatch.setenv("AI_PRICE_FIX_OUT_PER_1M", "6.0")
+    # 3000 chars -> 1000 input tokens; 500 output tokens
+    assert estimate_text_cost("fix", 3000, 500) == pytest.approx(1000 * 3 / 1e6 + 500 * 6 / 1e6)
+
+
+def test_estimate_image_cost(monkeypatch):
+    from ai.budget import estimate_image_cost
+    monkeypatch.setenv("AI_PRICE_IMAGE_EACH", "0.07")
+    assert estimate_image_cost() == pytest.approx(0.07)
