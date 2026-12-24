@@ -319,3 +319,100 @@ async def test_snapshot_poem_adds_next_version(db_session):
         select(PoemVersion).where(PoemVersion.poem_id == poem.id).order_by(PoemVersion.version_number))).scalars().all()
     assert [v.version_number for v in versions] == [1, 2]
     assert versions[0].body == "old" and versions[0].image_filename == "a.jpg"
+
+
+# ── Task 5: image ────────────────────────────────────────────────────────────
+import io
+from PIL import Image as PILImage
+
+
+def _png(size=(200, 100)) -> bytes:
+    buf = io.BytesIO()
+    PILImage.new("RGB", size, (10, 120, 200)).save(buf, "PNG")
+    return buf.getvalue()
+
+
+def _auth(token):
+    return {"Authorization": f"Bearer {token}"}
+
+
+async def _make_poem(db, **kw):
+    poem = Poem(title=kw.pop("title", "Осень"), body=kw.pop("body", "Листья падают\nтихо"), **kw)
+    db.add(poem)
+    await db.commit()
+    await db.refresh(poem)
+    return poem
+
+
+def _fake_image(monkeypatch, data=None, before=None):
+    from ai import client
+    calls = []
+
+    async def fake(model, prompt, timeout=120):
+        calls.append((model, prompt))
+        if before:
+            await before()
+        return client.ImageResult(image_bytes=data if data is not None else _png(), input_tokens=None, output_tokens=None)
+    monkeypatch.setattr(client, "generate_image", fake)
+    return calls
+
+
+@pytest.mark.asyncio
+async def test_image_job_saves_file_and_snapshots_old_image(ai_env, client, db_session, admin_token, monkeypatch):
+    from sqlalchemy import select
+    from models import PoemVersion
+    poem = await _make_poem(db_session, image_filename="old.jpg")
+    calls = _fake_image(monkeypatch)
+    r = await client.post(f"/api/ai/poems/{poem.id}/image", headers=_auth(admin_token))
+    assert r.status_code == 202
+    await ai_env.join(r.json()["job_id"])
+    body = (await _get_job(client, admin_token, r.json()["job_id"])).json()
+    assert body["status"] == "done", body
+    await db_session.refresh(poem)
+    assert poem.image_filename.startswith(poem.uuid) and poem.image_filename.endswith(".jpg")
+    assert os.path.exists(os.path.join(os.environ["UPLOADS_DIR"], poem.image_filename))
+    v = (await db_session.execute(select(PoemVersion).where(PoemVersion.poem_id == poem.id))).scalars().all()
+    assert [x.image_filename for x in v] == ["old.jpg"]
+    assert "Листья падают" in calls[0][1] and "Осень" in calls[0][1]
+
+
+@pytest.mark.asyncio
+async def test_image_job_cost_is_price_image(ai_env, client, db_session, admin_token, monkeypatch):
+    monkeypatch.setenv("AI_PRICE_IMAGE_EACH", "0.07")
+    poem = await _make_poem(db_session)
+    _fake_image(monkeypatch)
+    r = await client.post(f"/api/ai/poems/{poem.id}/image", headers=_auth(admin_token))
+    await ai_env.join(r.json()["job_id"])
+    assert (await _get_job(client, admin_token, r.json()["job_id"])).json()["cost_usd"] == pytest.approx(0.07)
+
+
+@pytest.mark.asyncio
+async def test_image_job_poem_deleted_mid_job_fails(ai_env, client, db_session, admin_token, monkeypatch):
+    poem = await _make_poem(db_session)
+
+    async def delete_poem():
+        async with TestingSessionLocal() as s:
+            await s.delete(await s.get(Poem, poem.id))
+            await s.commit()
+    _fake_image(monkeypatch, before=delete_poem)
+    r = await client.post(f"/api/ai/poems/{poem.id}/image", headers=_auth(admin_token))
+    await ai_env.join(r.json()["job_id"])
+    assert (await _get_job(client, admin_token, r.json()["job_id"])).json()["status"] == "failed"
+
+
+@pytest.mark.asyncio
+async def test_image_endpoint_unknown_poem_404(ai_env, client, admin_token):
+    r = await client.post("/api/ai/poems/999/image", headers=_auth(admin_token))
+    assert r.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_image_invalid_bytes_fails_cleanly(ai_env, client, db_session, admin_token, monkeypatch):
+    poem = await _make_poem(db_session)
+    _fake_image(monkeypatch, data=b"not an image")
+    r = await client.post(f"/api/ai/poems/{poem.id}/image", headers=_auth(admin_token))
+    await ai_env.join(r.json()["job_id"])
+    body = (await _get_job(client, admin_token, r.json()["job_id"])).json()
+    assert body["status"] == "failed" and body["error"]
+    await db_session.refresh(poem)
+    assert poem.image_filename is None
