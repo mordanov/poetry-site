@@ -206,7 +206,7 @@ async def test_failed_worker_marks_failed_with_error(ai_env, client, db_session,
     body = (await _get_job(client, admin_token, job.id)).json()
     assert body["status"] == "failed"
     assert "model exploded" in body["error"]
-    assert body["cost_usd"] == 0
+    assert body["cost_usd"] == pytest.approx(0.01)  # failed jobs are charged their estimate
 
 
 @pytest.mark.asyncio
@@ -746,3 +746,47 @@ async def test_critiques_not_tied_to_poem_versions(ai_env, client, db_session, a
 @pytest.mark.asyncio
 async def test_summary_404_when_none(client, admin_token):
     assert (await _summary(client, admin_token)).status_code == 404
+
+
+# ── Final review fixes ───────────────────────────────────────────────────────
+
+@pytest_asyncio.fixture
+async def fk_on():
+    """Enforce foreign keys like PostgreSQL does (SQLite ignores them by default)."""
+    async with engine.begin() as conn:
+        await conn.exec_driver_sql("PRAGMA foreign_keys=ON")
+    yield
+    async with engine.begin() as conn:
+        await conn.exec_driver_sql("PRAGMA foreign_keys=OFF")
+
+
+@pytest.mark.asyncio
+async def test_failing_final_commit_marks_job_failed_not_stuck(ai_env, client, db_session, admin_token, fk_on):
+    async def bad_fk(db, job):
+        db.add(PoemCritique(poem_id=999, summary_version=1, text="{}"))  # poem 999 does not exist
+        return ai_env.Outcome(result={})
+
+    job = await ai_env.submit(db_session, "fix", None, 0.01, bad_fk)
+    await ai_env.join(job.id)
+    body = (await _get_job(client, admin_token, job.id)).json()
+    assert body["status"] == "failed", body
+    # the critic slot is free again
+    job2 = await ai_env.submit(db_session, "critique", None, 0.01, _worker())
+    await ai_env.join(job2.id)
+
+
+@pytest.mark.asyncio
+async def test_critique_poem_deleted_mid_job_fails_cleanly(ai_env, client, db_session, admin_token, monkeypatch, fk_on):
+    from ai import client as ai_client
+    poem = await _make_poem(db_session)
+    await _seed_summary(db_session)
+
+    async def fake(model, system, user, timeout=90):
+        async with TestingSessionLocal() as s:
+            await s.delete(await s.get(Poem, poem.id))
+            await s.commit()
+        return ai_client.ChatResult(CRITIQUE_REPLY, 10, 10)
+    monkeypatch.setattr(ai_client, "chat_json", fake)
+    job = await _critique(client, admin_token, poem.id, ai_env)
+    assert job["status"] == "failed"
+    assert (await _summary(client, admin_token)).json()["version"] == 1

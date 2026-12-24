@@ -115,6 +115,9 @@ def make_critique_worker(poem_id: int) -> Worker:
         d = res.data
         if not all(isinstance(d.get(k), dict) and "score" in d[k] for k in _SCORE_KEYS):
             raise client.AiError("critic reply has no structure/style/imagery scores")
+        # fresh column query, not the identity map: the poem may have been deleted while the model worked
+        if not (await db.execute(select(Poem.id).where(Poem.id == poem_id))).first():
+            raise ValueError("Poem was deleted while the critique was generated")
         critique = {k: v for k, v in d.items() if k != "updated_summary"}
         db.add(PoemCritique(poem_id=poem_id, summary_version=summary.version, text=json.dumps(critique, ensure_ascii=False)))
         if update:

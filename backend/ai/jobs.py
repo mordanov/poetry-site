@@ -73,14 +73,17 @@ async def _run(job_id: int, worker: Worker) -> None:
             job.input_tokens = outcome.input_tokens
             job.output_tokens = outcome.output_tokens
             job.cost_usd = outcome.cost_usd
-        except Exception as e:  # any worker failure ends as a failed job, never a crash
+            job.finished_at = datetime.utcnow()
+            await db.commit()  # inside the try: a failing commit must not leave the job "running"
+        except Exception as e:  # any worker or commit failure ends as a failed job, never a crash
             await db.rollback()
             log.warning("AI job %s failed: %s", job_id, type(e).__name__)
             job = await db.get(AiJob, job_id)
             job.status = "failed"
             job.error = str(e) or type(e).__name__
-        job.finished_at = datetime.utcnow()
-        await db.commit()
+            job.cost_usd = job.estimated_usd  # OpenAI may already have charged; count the estimate
+            job.finished_at = datetime.utcnow()
+            await db.commit()
     _tasks.pop(job_id, None)
 
 
