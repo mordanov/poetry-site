@@ -202,7 +202,13 @@ function updateAuthUI() {
 // ─── HOME ─────────────────────────────────────────────────────────────────────
 async function loadHome() {
   try {
-    const poemsData = await apiFetch('/poems?limit=6');
+    const [poemsData, favData] = await Promise.all([
+      apiFetch('/poems?limit=6'),
+      apiFetch('/poems?favorites=true&limit=10')
+    ]);
+    const favs = favData.poems || [];
+    document.getElementById('favorites-section').style.display = favs.length ? '' : 'none';
+    document.getElementById('home-favorites').innerHTML = favs.map(renderPoemCard).join('');
     const poems = poemsData.poems || [];
     const container = document.getElementById('home-poems');
     if (!poems.length) {
@@ -336,6 +342,7 @@ async function loadPoem(uuid) {
       <div class="${layoutClass}">
         ${imageBlock}
         <div class="poem-text">
+          ${favoriteStar(poem)}
           <h1 class="poem-full-title ${!poem.title ? 'untitled' : ''}">${poem.title || t('poems.untitled')}</h1>
           <div class="poem-full-meta">
             ${poem.tags.map(tg => `<span class="tag" onclick="navigate('poems');setTimeout(()=>loadPoems('${esc(tg)}', 1),50)">${esc(tg)}</span>`).join('')}
@@ -856,6 +863,24 @@ async function saveAbout(e) {
     loadAbout();
   } catch(e) {
     toast(t('about.saveError'), true);
+  }
+}
+
+// Admin: clickable star. Visitors: read-only star, shown only for favorites. Drafts can't be favorites.
+function favoriteStar(p) {
+  if (p.is_draft) return '';
+  const on = p.is_favorite;
+  if (!token) return on ? `<span class="fav-star on" role="img" aria-label="${t('favorites.title')}" title="${t('favorites.title')}">★</span>` : '';
+  const label = t(on ? 'favorites.remove' : 'favorites.add');
+  return `<button class="fav-star ${on ? 'on' : ''}" onclick="toggleFavorite(${p.id}, ${!on}, '${esc(p.uuid)}')" aria-label="${label}" aria-pressed="${on}" title="${label}">${on ? '★' : '☆'}</button>`;
+}
+
+async function toggleFavorite(id, makeFavorite, uuid) {
+  try {
+    await apiFetch(`/poems/${id}/favorite`, { method: makeFavorite ? 'POST' : 'DELETE' });
+    loadPoem(uuid);
+  } catch(e) {
+    toast(e.message === 'favorites_limit' ? t('favorites.limit') : e.message, true);
   }
 }
 

@@ -57,6 +57,7 @@ class Poem(Base):
     image_filename = Column(String(255), nullable=True)
     generation_id = Column(String(255), nullable=True, unique=True, index=True)
     is_draft = Column(Boolean, nullable=False, default=False)
+    favorited_at = Column(DateTime, nullable=True)  # NULL = not a favorite
     created_at = Column(DateTime, default=func.now(), nullable=False, index=True)
     updated_at = Column(DateTime, default=func.now(), onupdate=func.now(), nullable=False)
 

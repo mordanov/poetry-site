@@ -361,7 +361,17 @@ body {
 
 .poem-text {
   min-width: 0;
+  position: relative;
 }
+
+.fav-star {
+  position: absolute; top: 0; right: 0;
+  background: none; border: none; padding: .2rem .4rem;
+  font-size: 1.8rem; line-height: 1; color: var(--muted);
+}
+button.fav-star { cursor: pointer; transition: color .2s; }
+button.fav-star:hover, .fav-star.on { color: var(--gold); }
+.poem-text .poem-full-title { padding-right: 2.8rem; }
 
 .poem-back {
   font-family: 'Montserrat', sans-serif;

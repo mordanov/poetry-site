@@ -1,7 +1,7 @@
 from fastapi import APIRouter, HTTPException, Depends, UploadFile, File
 from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, func, desc
+from sqlalchemy import select, func, desc, update
 from sqlalchemy.orm import selectinload
 from pydantic import BaseModel
 from typing import Optional, List
@@ -20,6 +20,7 @@ router = APIRouter()
 
 UPLOADS_DIR = os.getenv("UPLOADS_DIR", "/app/data/uploads/poems")
 MAX_IMAGE_SIZE = 1 * 1024 * 1024
+MAX_FAVORITES = 10
 ALLOWED_IMAGE_TYPES = {"image/jpeg": ".jpg", "image/png": ".png"}
 
 class PoemIn(BaseModel):
@@ -62,6 +63,7 @@ def _poem_to_dict(poem: Poem, comment_count: Optional[int] = None) -> dict:
         "body": poem.body,
         "image_url": _image_url(poem),
         "is_draft": int(poem.is_draft) if poem.is_draft is not None else 0,
+        "is_favorite": poem.favorited_at is not None,
         "created_at": poem.created_at.isoformat(),
         "updated_at": poem.updated_at.isoformat(),
         "tags": [t.name for t in poem.tags]
@@ -85,6 +87,7 @@ async def list_poems(
     tag: Optional[str] = None,
     page: int = 1,
     limit: int = 10,
+    favorites: bool = False,
     admin: Optional[Admin] = Depends(get_optional_admin),
     db: AsyncSession = Depends(get_db)
 ):
@@ -93,6 +96,9 @@ async def list_poems(
         stmt = stmt.order_by(desc(Poem.is_draft), desc(Poem.created_at))
     else:
         stmt = stmt.where(Poem.is_draft == False).order_by(desc(Poem.created_at))
+
+    if favorites:
+        stmt = stmt.where(Poem.favorited_at.is_not(None), Poem.is_draft == False).order_by(None).order_by(desc(Poem.favorited_at), desc(Poem.id))
 
     if tag:
         stmt = stmt.join(Poem.tags).where(Tag.name == tag.lower())
@@ -362,6 +368,8 @@ async def update_poem(poem_id: int, data: PoemUpdate, admin: Admin = Depends(get
         poem.body = data.body
     if data.is_draft is not None:
         poem.is_draft = bool(data.is_draft)
+        if poem.is_draft:
+            poem.favorited_at = None  # drafts cannot be favorites
 
     if data.tags is not None:
         poem.tags.clear()
@@ -373,6 +381,32 @@ async def update_poem(poem_id: int, data: PoemUpdate, admin: Admin = Depends(get
     await db.commit()
     result = await db.execute(select(Poem).options(selectinload(Poem.tags)).where(Poem.id == poem_id))
     return _poem_to_dict(result.scalar_one())
+
+@router.post("/{poem_id}/favorite")
+async def add_favorite(poem_id: int, admin: Admin = Depends(get_current_admin), db: AsyncSession = Depends(get_db)):
+    poem = (await db.execute(select(Poem).where(Poem.id == poem_id))).scalar_one_or_none()
+    if not poem:
+        raise HTTPException(404, "Poem not found")
+    if poem.is_draft:
+        raise HTTPException(400, "draft_not_allowed")
+    if poem.favorited_at is None:
+        # single UPDATE keeps the limit check and the write atomic
+        count = select(func.count()).select_from(Poem).where(Poem.favorited_at.is_not(None)).scalar_subquery()
+        res = await db.execute(
+            update(Poem).where(Poem.id == poem_id, count < MAX_FAVORITES).values(favorited_at=datetime.utcnow())
+        )
+        if res.rowcount == 0:
+            raise HTTPException(409, "favorites_limit")
+        await db.commit()
+    return {"ok": True}
+
+@router.delete("/{poem_id}/favorite")
+async def remove_favorite(poem_id: int, admin: Admin = Depends(get_current_admin), db: AsyncSession = Depends(get_db)):
+    res = await db.execute(update(Poem).where(Poem.id == poem_id).values(favorited_at=None))
+    if res.rowcount == 0:
+        raise HTTPException(404, "Poem not found")
+    await db.commit()
+    return {"ok": True}
 
 @router.post("/{poem_id}/image")
 async def upload_poem_image(poem_id: int, file: UploadFile = File(...), admin: Admin = Depends(get_current_admin), db: AsyncSession = Depends(get_db)):
