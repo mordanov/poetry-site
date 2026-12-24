@@ -130,5 +130,6 @@
   "admin.ai.summaryNeeded": "Press “Analyze everything” first",
   "admin.ai.summaryDone": "Analysis done: poems covered — {n}",
   "admin.ai.error": "AI error: {error}",
-  "admin.ai.saveFirst": "Save the poem to use AI advice"
+  "admin.ai.saveFirst": "Save the poem to use AI advice",
+  "admin.ai.analyzeAllConfirm": "Analyze all published poems not yet covered by the critic summary? This can take several minutes and spends OpenAI budget (within the daily limit). Continue?"
 }

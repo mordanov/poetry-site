@@ -130,5 +130,6 @@
   "admin.ai.summaryNeeded": "Cliquez d'abord sur « Tout analyser »",
   "admin.ai.summaryDone": "Analyse terminée : poèmes pris en compte — {n}",
   "admin.ai.error": "Erreur IA : {error}",
-  "admin.ai.saveFirst": "Enregistrez le poème pour utiliser les conseils IA"
+  "admin.ai.saveFirst": "Enregistrez le poème pour utiliser les conseils IA",
+  "admin.ai.analyzeAllConfirm": "Analyser tous les poèmes publiés pas encore pris en compte dans le résumé du critique ? Cela peut prendre plusieurs minutes et consomme du budget OpenAI (dans la limite quotidienne). Continuer ?"
 }

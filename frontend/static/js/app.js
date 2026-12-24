@@ -957,7 +957,6 @@ function renderAiPanel(poemId) {
         <button class="btn-secondary btn-small ai-btn" type="button" onclick="aiGenerateImage(${poemId})">${t('admin.ai.image')}</button>
         <button class="btn-secondary btn-small ai-btn" type="button" onclick="aiFix(${poemId})">${t('admin.ai.fix')}</button>
         <button class="btn-secondary btn-small ai-btn" type="button" onclick="aiCritique(${poemId})">${t('admin.ai.critique')}</button>
-        <button class="btn-secondary btn-small ai-btn" type="button" onclick="aiBootstrap(${poemId})">${t('admin.ai.analyzeAll')}</button>
       </div>
       <p id="ai-status" style="font-size:0.8rem;color:var(--muted);margin:0.5rem 0 0"></p>
       <p id="ai-usage" style="font-size:0.8rem;color:var(--muted);margin:0.25rem 0 0"></p>
@@ -1064,11 +1063,21 @@ function aiCritique(poemId) {
   });
 }
 
-function aiBootstrap() {
-  return aiAction(async () => {
+// Whole-corpus analysis lives in the admin poems toolbar: costly and slow, so it asks first.
+async function aiBootstrap(btn) {
+  if (!confirm(t('admin.ai.analyzeAllConfirm'))) return;
+  const label = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = t('admin.ai.running');
+  try {
     const job = await aiRunJob('/ai/critic/bootstrap');
     toast(t('admin.ai.summaryDone', { n: job.result.added_poems }));
-  });
+  } catch (e) {
+    toast(t('admin.ai.error', { error: e.message }), true);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = label;
+  }
 }
 
 let toastTimer;
