@@ -143,8 +143,8 @@ Add this to your crontab (`crontab -e`) to reload nginx when cert renews:
 Admin-only helpers on the poem edit form (**AI advice** panel). They need `OPENAI_API_KEY` in `.env`; without it the API answers `503`.
 
 - **🎨 Image** — generates an illustration from the poem text. The previous image stays in the version history.
-- **✏️ Fix errors** — proposes spelling, grammar and punctuation corrections. Nothing changes until you press **Apply**, which saves a new poem version.
-- **🧐 Critic** — reviews structure, style and imagery in the context of all your poems. Run **📚 Analyze everything** once first: it builds a rolling summary of all published poems (drafts are excluded). Run it again later to catch up on poems published since. Deleted or edited poems are not re-read.
+- **✏️ Fix errors** — proposes spelling, grammar and punctuation corrections. Nothing changes until you press **Apply**, which saves a new poem version. An unapplied proposal is shown again when you reopen the poem (until the text changes).
+- **🧐 Critic** — reviews structure, style and imagery in the context of all your poems. Run **📚 Analyze everything** once first: it builds a rolling summary of all published poems (drafts are excluded). Run it again later to catch up on poems published since. Deleted or edited poems are not re-read. Every critique is stored; when a poem has several, pick the version in the selector above the critique.
 
 Jobs run in the background; the page polls their status. Model names, prices and limits come from `.env`:
 
@@ -231,6 +231,7 @@ All admin endpoints require `Authorization: Bearer <token>` header.
 | GET | `/api/ai/usage` | ✓ | Spending and calls today |
 | GET | `/api/ai/critic/summary` | ✓ | Latest critic summary |
 | GET | `/api/ai/poems/{id}/critiques` | ✓ | Critiques of one poem |
+| GET | `/api/ai/poems/{id}/fix/latest` | ✓ | Newest finished fix proposal (`applied`, `stale` flags) |
 | GET | `/api/about` | — | Get about content |
 | PUT | `/api/about` | ✓ | Update about content |
 | GET | `/api/comments/{poem_id}` | — | Get comments for poem |

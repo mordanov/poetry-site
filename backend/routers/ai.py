@@ -115,3 +115,20 @@ async def get_poem_critiques(poem_id: int, admin: Admin = Depends(get_current_ad
     )).scalars().all()
     return [{"id": r.id, "summary_version": r.summary_version, "critique": json.loads(r.text),
              "created_at": r.created_at.isoformat()} for r in rows]
+
+
+@router.get("/poems/{poem_id}/fix/latest")
+async def get_latest_fix(poem_id: int, admin: Admin = Depends(get_current_admin), db: AsyncSession = Depends(get_db)):
+    """Newest finished fix proposal, so it survives a page reload."""
+    poem = await db.get(Poem, poem_id)
+    if not poem:
+        raise HTTPException(404, "Poem not found")
+    job = (await db.execute(
+        select(AiJob).where(AiJob.kind == "fix", AiJob.poem_id == poem_id, AiJob.status == "done")
+        .order_by(AiJob.id.desc()).limit(1)
+    )).scalars().first()
+    if not job:
+        raise HTTPException(404, "No fix proposal yet")
+    result = json.loads(job.result)
+    return {"job_id": job.id, "result": result, "applied": result["applied"],
+            "stale": fix.source_hash(poem.title, poem.body) != result["source_hash"]}

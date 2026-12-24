@@ -790,3 +790,56 @@ async def test_critique_poem_deleted_mid_job_fails_cleanly(ai_env, client, db_se
     job = await _critique(client, admin_token, poem.id, ai_env)
     assert job["status"] == "failed"
     assert (await _summary(client, admin_token)).json()["version"] == 1
+
+
+# ── Latest fix proposal survives page reloads ────────────────────────────────
+
+async def _latest_fix(client, token, poem_id):
+    return await client.get(f"/api/ai/poems/{poem_id}/fix/latest", headers=_auth(token))
+
+
+@pytest.mark.asyncio
+async def test_latest_fix_returns_proposal(ai_env, client, db_session, admin_token, monkeypatch):
+    poem = await _make_poem(db_session, title="Осень", body="Листья падают\nтихо спят")
+    _fake_chat(monkeypatch, FIX_REPLY)
+    job_id = await _run_fix(client, admin_token, poem.id, ai_env)
+    r = await _latest_fix(client, admin_token, poem.id)
+    assert r.status_code == 200
+    body = r.json()
+    assert body["job_id"] == job_id and body["applied"] is False and body["stale"] is False
+    assert body["result"]["changes"] == FIX_REPLY["changes"]
+
+
+@pytest.mark.asyncio
+async def test_latest_fix_is_stale_after_poem_edit(ai_env, client, db_session, admin_token, monkeypatch):
+    poem = await _make_poem(db_session, title="Осень", body="Листья падают\nтихо спят")
+    _fake_chat(monkeypatch, FIX_REPLY)
+    await _run_fix(client, admin_token, poem.id, ai_env)
+    poem.body = "другой текст"
+    await db_session.commit()
+    assert (await _latest_fix(client, admin_token, poem.id)).json()["stale"] is True
+
+
+@pytest.mark.asyncio
+async def test_latest_fix_marks_applied(ai_env, client, db_session, admin_token, monkeypatch):
+    poem = await _make_poem(db_session, title="Осень", body="Листья падают\nтихо спят")
+    _fake_chat(monkeypatch, FIX_REPLY)
+    job_id = await _run_fix(client, admin_token, poem.id, ai_env)
+    await client.post(f"/api/ai/jobs/{job_id}/apply", headers=_auth(admin_token))
+    assert (await _latest_fix(client, admin_token, poem.id)).json()["applied"] is True
+
+
+@pytest.mark.asyncio
+async def test_latest_fix_picks_newest_job(ai_env, client, db_session, admin_token, monkeypatch):
+    poem = await _make_poem(db_session, title="Осень", body="Листья падают\nтихо спят")
+    _fake_chat(monkeypatch, FIX_REPLY)
+    await _run_fix(client, admin_token, poem.id, ai_env)
+    second = await _run_fix(client, admin_token, poem.id, ai_env)
+    assert (await _latest_fix(client, admin_token, poem.id)).json()["job_id"] == second
+
+
+@pytest.mark.asyncio
+async def test_latest_fix_404_when_none_or_unknown_poem(client, db_session, admin_token):
+    poem = await _make_poem(db_session)
+    assert (await _latest_fix(client, admin_token, poem.id)).status_code == 404
+    assert (await _latest_fix(client, admin_token, 999)).status_code == 404

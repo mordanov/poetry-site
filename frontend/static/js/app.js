@@ -563,7 +563,7 @@ function showPoemForm(poem = null) {
       </div>
     </div>
   `;
-  if (editingPoemId) { refreshAiUsage(); loadAiCritique(editingPoemId); }
+  if (editingPoemId) { refreshAiUsage(); loadAiFix(editingPoemId); loadAiCritique(editingPoemId); }
   form.scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
@@ -1005,16 +1005,28 @@ function aiGenerateImage(poemId) {
   });
 }
 
+function renderFix(jobId, r) {
+  const box = document.getElementById('ai-fix-box');
+  if (!box) return;
+  if (!r.changes.length) { box.innerHTML = `<div class="ai-critique"><p>${t('admin.ai.noChanges')}</p></div>`; return; }
+  box.innerHTML = `<div class="ai-critique">
+    <h2>${t('admin.ai.changesTitle')}</h2>
+    <ul>${r.changes.map(c => `<li><s>${esc(c.before)}</s> → <b>${esc(c.after)}</b> <small>${esc(c.reason || '')}</small></li>`).join('')}</ul>
+    <button class="btn-primary btn-small" type="button" onclick="aiApplyFix(${jobId})">${t('admin.ai.apply')}</button></div>`;
+}
+
+// Shows the newest unapplied proposal again after the form is reopened or the page reloaded.
+async function loadAiFix(poemId) {
+  try {
+    const f = await apiFetch(`/ai/poems/${poemId}/fix/latest`);
+    if (!f.applied && !f.stale) renderFix(f.job_id, f.result);
+  } catch (e) { /* no proposal yet */ }
+}
+
 function aiFix(poemId) {
   return aiAction(async () => {
     const job = await aiRunJob(`/ai/poems/${poemId}/fix`);
-    const r = job.result;
-    const box = document.getElementById('ai-fix-box');
-    if (!r.changes.length) { box.innerHTML = `<div class="ai-critique"><p>${t('admin.ai.noChanges')}</p></div>`; return; }
-    box.innerHTML = `<div class="ai-critique">
-      <h2>${t('admin.ai.changesTitle')}</h2>
-      <ul>${r.changes.map(c => `<li><s>${esc(c.before)}</s> → <b>${esc(c.after)}</b> <small>${esc(c.reason || '')}</small></li>`).join('')}</ul>
-      <button class="btn-primary btn-small" type="button" onclick="aiApplyFix(${job.id})">${t('admin.ai.apply')}</button></div>`;
+    renderFix(job.id, job.result);
   });
 }
 
@@ -1041,20 +1053,40 @@ function renderCritique(c) {
     ${c.in_context ? `<h3>${t('admin.ai.inContext')}</h3>${para(c.in_context)}` : ''}</div>`;
 }
 
-async function loadAiCritique(poemId) {
+let aiCritiques = [];  // newest first, as returned by the API
+
+function showCritiqueVersion(idx) {
+  const body = document.getElementById('ai-critique-body');
+  if (body) body.innerHTML = renderCritique(aiCritiques[idx].critique);
+}
+
+function renderCritiqueHistory() {
   const box = document.getElementById('ai-critique-box');
-  if (!box) return;
+  if (!box || !aiCritiques.length) return;
+  const n = aiCritiques.length;
+  const options = aiCritiques.map((c, i) => {
+    const iso = /[zZ]|[+-]\d\d:?\d\d$/.test(c.created_at) ? c.created_at : c.created_at + 'Z';  // server time is UTC
+    const label = t('admin.ai.critiqueOption', { n: n - i, date: new Date(iso).toLocaleString(), summary: c.summary_version });
+    return `<option value="${i}">${esc(label)}</option>`;
+  }).join('');
+  box.innerHTML = (n > 1
+    ? `<label style="display:block;margin:0.75rem 0">${t('admin.ai.critiqueVersion')}
+         <select onchange="showCritiqueVersion(this.value)">${options}</select></label>`
+    : '') + `<div id="ai-critique-body">${renderCritique(aiCritiques[0].critique)}</div>`;
+}
+
+async function loadAiCritique(poemId) {
   try {
-    const list = await apiFetch(`/ai/poems/${poemId}/critiques`);
-    if (list.length) box.innerHTML = renderCritique(list[0].critique);
+    aiCritiques = await apiFetch(`/ai/poems/${poemId}/critiques`);
+    renderCritiqueHistory();
   } catch (e) { /* no critique yet */ }
 }
 
 function aiCritique(poemId) {
   return aiAction(async () => {
     try {
-      const job = await aiRunJob(`/ai/poems/${poemId}/critique`);
-      document.getElementById('ai-critique-box').innerHTML = renderCritique(job.result);
+      await aiRunJob(`/ai/poems/${poemId}/critique`);
+      await loadAiCritique(poemId);  // the new critique becomes the newest entry of the history
     } catch (e) {
       // 409 from the API means there is no summary yet
       if (/summary/i.test(e.message)) { toast(t('admin.ai.summaryNeeded'), true); return; }

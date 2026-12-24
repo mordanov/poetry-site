@@ -131,5 +131,7 @@
   "admin.ai.summaryDone": "Análisis listo: poemas incluidos — {n}",
   "admin.ai.error": "Error de IA: {error}",
   "admin.ai.saveFirst": "Guarda el poema para usar los consejos de IA",
-  "admin.ai.analyzeAllConfirm": "¿Analizar todos los poemas publicados que aún no figuran en el resumen del crítico? Puede tardar varios minutos y consume presupuesto de OpenAI (dentro del límite diario). ¿Continuar?"
+  "admin.ai.analyzeAllConfirm": "¿Analizar todos los poemas publicados que aún no figuran en el resumen del crítico? Puede tardar varios minutos y consume presupuesto de OpenAI (dentro del límite diario). ¿Continuar?",
+  "admin.ai.critiqueVersion": "Versión de la crítica",
+  "admin.ai.critiqueOption": "n.º {n} del {date} (resumen v{summary})"
 }
