@@ -1031,11 +1031,14 @@ function aiApplyFix(jobId) {
 }
 
 function renderCritique(c) {
-  const dim = k => `<p><b>${t('admin.ai.' + k)}: ${esc(String(c[k].score))}/10</b> — ${esc(c[k].comment || '')}</p>`;
-  const list = (k, title) => (c[k] && c[k].length) ? `<h5>${t('admin.ai.' + title)}</h5><ul>${c[k].map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : '';
-  return `<h4>${t('admin.ai.critiqueTitle')}</h4>${dim('structure')}${dim('style')}${dim('imagery')}
-    ${list('strengths', 'strengths')}${list('weaknesses', 'weaknesses')}${list('advice', 'advice')}
-    ${c.in_context ? `<h5>${t('admin.ai.inContext')}</h5><p>${esc(c.in_context)}</p>` : ''}`;
+  // blank lines in model text become separate paragraphs
+  const para = text => String(text || '').split(/\n\s*\n/).map(x => x.trim()).filter(Boolean).map(x => `<p>${esc(x)}</p>`).join('');
+  const dim = k => `<h3>${t('admin.ai.' + k)} · ${esc(String(c[k].score))}/10</h3>${para(c[k].comment)}`;
+  const list = (k) => (c[k] && c[k].length) ? `<h3>${t('admin.ai.' + k)}</h3><ul>${c[k].map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : '';
+  return `<div class="ai-critique"><h2>${t('admin.ai.critiqueTitle')}</h2>
+    ${dim('structure')}${dim('style')}${dim('imagery')}
+    ${list('strengths')}${list('weaknesses')}${list('advice')}
+    ${c.in_context ? `<h3>${t('admin.ai.inContext')}</h3>${para(c.in_context)}` : ''}</div>`;
 }
 
 async function loadAiCritique(poemId) {
