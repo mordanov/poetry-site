@@ -249,3 +249,40 @@ def test_database_url_from_env():
     database_url = os.getenv("DATABASE_URL")
     assert database_url is not None
     assert "sqlite" in database_url
+
+# ─── Favorites ────────────────────────────────────────────────────────────────
+
+async def _mk_poems(db_session, n, draft=False):
+    poems = [Poem(title=f"p{i}", body="b", is_draft=draft) for i in range(n)]
+    db_session.add_all(poems)
+    await db_session.commit()
+    return [p.id for p in poems]
+
+@pytest.mark.asyncio
+async def test_favorites_limit_toggle_and_order(client, db_session, admin_token):
+    h = {"Authorization": f"Bearer {admin_token}"}
+    ids = await _mk_poems(db_session, 11)
+    for i in ids[:10]:
+        assert (await client.post(f"/api/poems/{i}/favorite", headers=h)).status_code == 200
+    r = await client.post(f"/api/poems/{ids[10]}/favorite", headers=h)
+    assert r.status_code == 409 and r.json()["detail"] == "favorites_limit"
+    # re-favoriting an existing one is not an error
+    assert (await client.post(f"/api/poems/{ids[0]}/favorite", headers=h)).status_code == 200
+    # public sees favorites, newest favorite first
+    fav = (await client.get("/api/poems?favorites=true&limit=10")).json()["poems"]
+    assert len(fav) == 10 and fav[0]["id"] == ids[9] and fav[0]["is_favorite"] is True
+    # removing frees a slot
+    assert (await client.delete(f"/api/poems/{ids[0]}/favorite", headers=h)).status_code == 200
+    assert (await client.post(f"/api/poems/{ids[10]}/favorite", headers=h)).status_code == 200
+
+@pytest.mark.asyncio
+async def test_favorites_admin_only_and_no_drafts(client, db_session, admin_token):
+    h = {"Authorization": f"Bearer {admin_token}"}
+    [pid] = await _mk_poems(db_session, 1)
+    [did] = await _mk_poems(db_session, 1, draft=True)
+    assert (await client.post(f"/api/poems/{pid}/favorite")).status_code in (401, 403)
+    assert (await client.post(f"/api/poems/{did}/favorite", headers=h)).status_code == 400
+    await client.post(f"/api/poems/{pid}/favorite", headers=h)
+    # turning a favorite into a draft removes it from favorites
+    await client.put(f"/api/poems/{pid}", json={"is_draft": 1}, headers=h)
+    assert (await client.get("/api/poems?favorites=true", headers=h)).json()["total"] == 0

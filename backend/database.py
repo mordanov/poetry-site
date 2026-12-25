@@ -6,6 +6,7 @@ Uses async SQLAlchemy ORM with asyncpg (PostgreSQL)
 import os
 from sqlalchemy.ext.asyncio import create_async_engine, AsyncSession, async_sessionmaker
 from sqlalchemy.orm import Session
+from sqlalchemy import inspect, text
 from dotenv import load_dotenv
 import bcrypt
 
@@ -64,6 +65,10 @@ async def init_db():
 
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
+        # shortcut: no Alembic in this project; add new columns by hand, move to migrations if more appear
+        cols = await conn.run_sync(lambda c: [x["name"] for x in inspect(c).get_columns("poems")])
+        if "favorited_at" not in cols:
+            await conn.execute(text("ALTER TABLE poems ADD COLUMN favorited_at TIMESTAMP"))
     print("✅ Database schema created/verified")
 
     async with AsyncSessionLocal() as db:
