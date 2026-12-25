@@ -330,6 +330,17 @@ async def get_poem(poem_id: int, db: AsyncSession = Depends(get_db)):
         raise HTTPException(404, "Poem not found")
     return _poem_to_dict(poem)
 
+async def snapshot_poem(db: AsyncSession, poem: Poem) -> None:
+    """Save the poem's current title/body/image as the next PoemVersion."""
+    last_v = await db.execute(
+        select(PoemVersion).where(PoemVersion.poem_id == poem.id).order_by(desc(PoemVersion.version_number))
+    )
+    last_version = last_v.scalars().first()
+    next_v = (last_version.version_number + 1) if last_version else 1
+    db.add(PoemVersion(poem_id=poem.id, version_number=next_v,
+                       title=poem.title, body=poem.body, image_filename=poem.image_filename))
+    await db.flush()
+
 @router.post("", status_code=201)
 async def create_poem(data: PoemIn, admin: Admin = Depends(get_current_admin), db: AsyncSession = Depends(get_db)):
     poem = Poem(title=data.title, body=data.body, is_draft=bool(data.is_draft))
@@ -352,15 +363,7 @@ async def update_poem(poem_id: int, data: PoemUpdate, admin: Admin = Depends(get
     if not poem:
         raise HTTPException(404, "Poem not found")
 
-    last_v = await db.execute(
-        select(PoemVersion).where(PoemVersion.poem_id == poem_id).order_by(desc(PoemVersion.version_number))
-    )
-    last_version = last_v.scalars().first()
-    next_v = (last_version.version_number + 1) if last_version else 1
-
-    db.add(PoemVersion(poem_id=poem_id, version_number=next_v,
-                       title=poem.title, body=poem.body, image_filename=poem.image_filename))
-    await db.flush()
+    await snapshot_poem(db, poem)
 
     if data.title is not None:
         poem.title = data.title
@@ -503,15 +506,7 @@ async def restore_poem_version(poem_id: int, version_number: int, admin: Admin =
     if not version:
         raise HTTPException(404, "Version not found")
 
-    last_v = await db.execute(
-        select(PoemVersion).where(PoemVersion.poem_id == poem_id).order_by(desc(PoemVersion.version_number))
-    )
-    last_version = last_v.scalars().first()
-    next_v = (last_version.version_number + 1) if last_version else 1
-
-    db.add(PoemVersion(poem_id=poem_id, version_number=next_v,
-                       title=poem.title, body=poem.body, image_filename=poem.image_filename))
-    await db.flush()
+    await snapshot_poem(db, poem)
 
     poem.title = version.title
     poem.body = version.body

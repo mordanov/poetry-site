@@ -60,3 +60,4 @@ Thumbs.db
 *.log
 docker-compose.override.yml
 
+.superpowers/

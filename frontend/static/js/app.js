@@ -106,13 +106,8 @@ document.addEventListener('DOMContentLoaded', async () => {
 
 // ─── ROUTING ──────────────────────────────────────────────────────────────────
 function handleRoute() {
-  const path = location.pathname;
-  if (path === '/' || path === '') navigate('home', false);
-  else if (path === '/poems') navigate('poems', false);
-  else if (path.startsWith('/poems/')) navigate('poem', false, path.split('/')[2]);
-  else if (path === '/about') navigate('about', false);
-  else if (path === '/admin') navigate('admin', false);
-  else navigate('home', false);
+  const { page, param } = parseRoute(location.pathname);
+  navigate(page, false, param);
 }
 
 function navigate(page, push = true, param = null) {
@@ -127,12 +122,9 @@ function navigate(page, push = true, param = null) {
   if (link) link.classList.add('active');
 
   if (push) {
-    let url = '/';
-    if (page === 'poems') url = '/poems';
-    else if (page === 'poem') url = `/poems/${param}`;
-    else if (page === 'about') url = '/about';
-    else if (page === 'admin') url = '/admin';
-    history.pushState({page, param}, '', url);
+    const url = routeUrl(page, param);
+    // opening the form that is already in the address bar (e.g. after restoring a version) adds no history entry
+    if (url !== location.pathname) history.pushState({page, param}, '', url);
   }
 
   window.scrollTo(0, 0);
@@ -145,6 +137,9 @@ function navigate(page, push = true, param = null) {
     if (!token) { showLoginModal(); return; }
     loadAdminPoems();
     loadAboutForm();
+    if (param === 'new') showPoemForm();
+    else if (param) openPoemById(param);
+    else hidePoemForm();
   }
 }
 
@@ -153,6 +148,7 @@ async function apiFetch(path, opts = {}) {
   const headers = { 'Content-Type': 'application/json', ...(opts.headers || {}) };
   if (token) headers['Authorization'] = `Bearer ${token}`;
   const res = await fetch(API + path, { ...opts, headers });
+  if (res.status === 401 && token) logout();  // expired/invalid token: back to home, log in again
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
     throw new Error(err.detail || res.statusText);
@@ -178,7 +174,7 @@ async function login(e) {
     updateAuthUI();
     closeModal();
     toast(t('auth.welcome'));
-    navigate('admin');
+    if (location.pathname.startsWith('/admin')) handleRoute(); else navigate('admin');
   } catch (e) {
     err.textContent = e.message;
   }
@@ -532,6 +528,7 @@ function showPoemForm(poem = null) {
   form.style.display = '';
   form.innerHTML = `
     <div class="poem-form">
+      <div id="pf-draft-notice"></div>
       <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 1.5rem;">
         <h3 style="font-family:'IM Fell English',serif;font-size:1.4rem;margin:0">${poem ? t('admin.editPoemTitle') : t('admin.newPoemTitle')}</h3>
         <label style="display: flex; align-items: center; gap: 0.5rem; margin: 0; font-family: 'Montserrat', sans-serif; font-size: 0.7rem; font-weight: 500; letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); width: 20%;">
@@ -556,31 +553,93 @@ function showPoemForm(poem = null) {
       <div id="pf-image-preview">${imagePreview}</div>
       ${removeBtn}
       ${editingPoemId ? `<button class="btn-secondary btn-small" type="button" onclick="showVersionHistory(${editingPoemId})" data-i18n="admin.versions.button">📜 Version History</button>` : ''}
+      ${renderAiPanel(editingPoemId)}
       <div class="poem-form-actions">
         <button class="btn-primary" onclick="savePoem()">${poem ? t('admin.form.save') : t('admin.form.publish')}</button>
-        <button class="btn-secondary" onclick="closePoemForm()">${t('admin.form.cancel')}</button>
+        <button class="btn-secondary" onclick="cancelPoemForm()">${t('admin.form.cancel')}</button>
       </div>
     </div>
   `;
+  initFormDraft(poem);
+  if (editingPoemId) { refreshAiUsage(); loadAiFix(editingPoemId); loadAiCritique(editingPoemId); }
   form.scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
-function closePoemForm() {
+// ─── FORM DRAFT AUTOSAVE (browser localStorage; the image file is not kept) ───
+let poemFormBase = null;  // form values of the stored poem; a draft is kept only while the form differs
+let draftTimer = null;
+
+function readFormValues() {
+  return {
+    title: document.getElementById('pf-title').value,
+    body: document.getElementById('pf-body').value,
+    tags: document.getElementById('pf-tags').value,
+    is_draft: document.getElementById('pf-draft').checked ? 1 : 0,
+  };
+}
+
+function scheduleDraftSave() {
+  clearTimeout(draftTimer);
+  const id = editingPoemId;
+  draftTimer = setTimeout(() => {
+    if (document.getElementById('pf-title') && id === editingPoemId) syncDraft(localStorage, id, readFormValues(), poemFormBase);
+  }, 500);
+}
+
+function initFormDraft(poem) {
+  clearTimeout(draftTimer);
+  poemFormBase = { title: poem?.title || '', body: poem?.body || '', tags: (poem?.tags || []).join(', '), is_draft: poem?.is_draft ? 1 : 0 };
+  const saved = loadDraft(localStorage, editingPoemId);
+  if (saved && !formValuesEqual(saved, poemFormBase)) {
+    document.getElementById('pf-title').value = saved.title ?? '';
+    document.getElementById('pf-body').value = saved.body ?? '';
+    document.getElementById('pf-tags').value = saved.tags ?? '';
+    document.getElementById('pf-draft').checked = !!Number(saved.is_draft);
+    document.getElementById('pf-draft-notice').innerHTML = `
+      <p style="margin:0 0 1rem;padding:0.6rem 0.9rem;border:1px solid var(--border);font-size:0.85rem">
+        ${esc(t('admin.form.draftRestored', { date: new Date(saved.savedAt).toLocaleString() }))}
+        <button class="btn-secondary btn-small" type="button" onclick="discardFormDraft()">${t('admin.form.draftDiscard')}</button>
+      </p>`;
+  } else if (saved) {
+    clearDraft(localStorage, editingPoemId);
+  }
+  ['pf-title', 'pf-body', 'pf-tags'].forEach(id => document.getElementById(id).addEventListener('input', scheduleDraftSave));
+  document.getElementById('pf-draft').addEventListener('change', scheduleDraftSave);
+}
+
+function discardFormDraft() {
+  clearTimeout(draftTimer);
+  clearDraft(localStorage, editingPoemId);
+  if (editingPoemId) openPoemById(editingPoemId); else showPoemForm();
+}
+
+function cancelPoemForm() {
+  clearTimeout(draftTimer);
+  clearDraft(localStorage, editingPoemId);
+  closePoemForm();
+}
+
+function hidePoemForm() {
   document.getElementById('admin-poem-form').style.display = 'none';
   editingPoemId = null;
 }
 
-async function openEditPoem(id) {
+function closePoemForm() {
+  hidePoemForm();
+  if (location.pathname !== '/admin') history.pushState({page: 'admin', param: null}, '', '/admin');
+}
+
+async function openPoemById(id) {
   try {
-    const poem = await apiFetch(`/poems/${id}`);
-    // If we're on poem detail page, go to admin
-    if (document.getElementById('page-admin').classList.contains('active')) {
-      showPoemForm(poem);
-    } else {
-      navigate('admin');
-      setTimeout(() => showPoemForm(poem), 100);
-    }
-  } catch(e) { toast(t('admin.loadError'), true); }
+    showPoemForm(await apiFetch(`/poems/${id}`));
+  } catch (e) {
+    toast(t('admin.loadError'), true);
+    closePoemForm();
+  }
+}
+
+function openEditPoem(id) {
+  navigate('admin', true, id);
 }
 
 async function savePoem() {
@@ -625,6 +684,8 @@ async function savePoem() {
       }
     }
 
+    clearTimeout(draftTimer);
+    clearDraft(localStorage, editingPoemId);
     closePoemForm();
     loadAdminPoems();
   } catch(e) { toast(t('admin.saveError'), true); }
@@ -943,6 +1004,173 @@ function fmtDateTime(iso) {
     hour: '2-digit',
     minute: '2-digit'
   });
+}
+
+// ─── AI ADVICE ────────────────────────────────────────────────────────────────
+function renderAiPanel(poemId) {
+  if (!poemId) return `<p style="color:var(--muted);font-size:0.85rem">${t('admin.ai.saveFirst')}</p>`;
+  return `
+    <fieldset class="ai-panel" style="border:1px solid var(--border, #ccc);padding:1rem;margin:1rem 0">
+      <legend>${t('admin.ai.title')}</legend>
+      <div style="display:flex;flex-wrap:wrap;gap:0.5rem">
+        <button class="btn-secondary btn-small ai-btn" type="button" onclick="aiGenerateImage(${poemId})">${t('admin.ai.image')}</button>
+        <button class="btn-secondary btn-small ai-btn" type="button" onclick="aiFix(${poemId})">${t('admin.ai.fix')}</button>
+        <button class="btn-secondary btn-small ai-btn" type="button" onclick="aiCritique(${poemId})">${t('admin.ai.critique')}</button>
+      </div>
+      <p id="ai-status" style="font-size:0.8rem;color:var(--muted);margin:0.5rem 0 0"></p>
+      <p id="ai-usage" style="font-size:0.8rem;color:var(--muted);margin:0.25rem 0 0"></p>
+      <div id="ai-fix-box"></div>
+      <div id="ai-critique-box"></div>
+    </fieldset>`;
+}
+
+async function refreshAiUsage() {
+  const el = document.getElementById('ai-usage');
+  if (!el) return;
+  try {
+    const u = await apiFetch('/ai/usage');
+    el.textContent = t('admin.ai.usage', { spent: u.spent_usd.toFixed(2), budget: u.budget_usd.toFixed(2) });
+  } catch (e) { el.textContent = ''; }
+}
+
+// Runs one AI action: disables the buttons, shows progress, reports errors.
+async function aiAction(fn) {
+  const buttons = document.querySelectorAll('.ai-btn');
+  const status = document.getElementById('ai-status');
+  buttons.forEach(b => { b.disabled = true; });
+  status.textContent = t('admin.ai.running');
+  try {
+    await fn();
+  } catch (e) {
+    toast(t('admin.ai.error', { error: e.message }), true);
+  } finally {
+    buttons.forEach(b => { b.disabled = false; });
+    status.textContent = '';
+    refreshAiUsage();
+  }
+}
+
+async function aiRunJob(path) {
+  const { job_id } = await apiFetch(path, { method: 'POST' });
+  return pollJob(job_id, id => apiFetch(`/ai/jobs/${id}`));
+}
+
+function aiGenerateImage(poemId) {
+  return aiAction(async () => {
+    const job = await aiRunJob(`/ai/poems/${poemId}/image`);
+    const preview = document.getElementById('pf-image-preview');
+    if (preview) preview.innerHTML = `<div class="poem-image-preview"><img src="/uploads/poems/${esc(job.result.image_filename)}?t=${Date.now()}" alt=""></div>`;
+    toast(t('admin.ai.imageDone'));
+  });
+}
+
+function renderFix(jobId, r) {
+  const box = document.getElementById('ai-fix-box');
+  if (!box) return;
+  if (!r.changes.length) { box.innerHTML = `<div class="ai-critique"><p>${t('admin.ai.noChanges')}</p></div>`; return; }
+  box.innerHTML = `<div class="ai-critique">
+    <h2>${t('admin.ai.changesTitle')}</h2>
+    <ul>${r.changes.map(c => `<li><s>${esc(c.before)}</s> → <b>${esc(c.after)}</b> <small>${esc(c.reason || '')}</small></li>`).join('')}</ul>
+    <button class="btn-primary btn-small" type="button" onclick="aiApplyFix(${jobId})">${t('admin.ai.apply')}</button></div>`;
+}
+
+// Shows the newest unapplied proposal again after the form is reopened or the page reloaded.
+async function loadAiFix(poemId) {
+  try {
+    const f = await apiFetch(`/ai/poems/${poemId}/fix/latest`);
+    if (!f.applied && !f.stale) renderFix(f.job_id, f.result);
+  } catch (e) { /* no proposal yet */ }
+}
+
+function aiFix(poemId) {
+  return aiAction(async () => {
+    const job = await aiRunJob(`/ai/poems/${poemId}/fix`);
+    renderFix(job.id, job.result);
+  });
+}
+
+function aiApplyFix(jobId) {
+  return aiAction(async () => {
+    const res = await apiFetch(`/ai/jobs/${jobId}/apply`, { method: 'POST' });
+    if (res.poem) {
+      document.getElementById('pf-title').value = res.poem.title || '';
+      document.getElementById('pf-body').value = res.poem.body || '';
+      poemFormBase = { ...poemFormBase, title: res.poem.title || '', body: res.poem.body || '' };
+      scheduleDraftSave();  // keeps any other unsaved edits (tags, draft flag) as a draft
+    }
+    document.getElementById('ai-fix-box').innerHTML = '';
+    toast(t('admin.ai.applied'));
+  });
+}
+
+function renderCritique(c) {
+  // blank lines in model text become separate paragraphs
+  const para = text => String(text || '').split(/\n\s*\n/).map(x => x.trim()).filter(Boolean).map(x => `<p>${esc(x)}</p>`).join('');
+  const dim = k => `<h3>${t('admin.ai.' + k)} · ${esc(String(c[k].score))}/10</h3>${para(c[k].comment)}`;
+  const list = (k) => (c[k] && c[k].length) ? `<h3>${t('admin.ai.' + k)}</h3><ul>${c[k].map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : '';
+  return `<div class="ai-critique"><h2>${t('admin.ai.critiqueTitle')}</h2>
+    ${dim('structure')}${dim('style')}${dim('imagery')}
+    ${list('strengths')}${list('weaknesses')}${list('advice')}
+    ${c.in_context ? `<h3>${t('admin.ai.inContext')}</h3>${para(c.in_context)}` : ''}</div>`;
+}
+
+let aiCritiques = [];  // newest first, as returned by the API
+
+function showCritiqueVersion(idx) {
+  const body = document.getElementById('ai-critique-body');
+  if (body) body.innerHTML = renderCritique(aiCritiques[idx].critique);
+}
+
+function renderCritiqueHistory() {
+  const box = document.getElementById('ai-critique-box');
+  if (!box || !aiCritiques.length) return;
+  const n = aiCritiques.length;
+  const options = aiCritiques.map((c, i) => {
+    const iso = /[zZ]|[+-]\d\d:?\d\d$/.test(c.created_at) ? c.created_at : c.created_at + 'Z';  // server time is UTC
+    const label = t('admin.ai.critiqueOption', { n: n - i, date: new Date(iso).toLocaleString(), summary: c.summary_version });
+    return `<option value="${i}">${esc(label)}</option>`;
+  }).join('');
+  box.innerHTML = (n > 1
+    ? `<label style="display:block;margin:0.75rem 0">${t('admin.ai.critiqueVersion')}
+         <select onchange="showCritiqueVersion(this.value)">${options}</select></label>`
+    : '') + `<div id="ai-critique-body">${renderCritique(aiCritiques[0].critique)}</div>`;
+}
+
+async function loadAiCritique(poemId) {
+  try {
+    aiCritiques = await apiFetch(`/ai/poems/${poemId}/critiques`);
+    renderCritiqueHistory();
+  } catch (e) { /* no critique yet */ }
+}
+
+function aiCritique(poemId) {
+  return aiAction(async () => {
+    try {
+      await aiRunJob(`/ai/poems/${poemId}/critique`);
+      await loadAiCritique(poemId);  // the new critique becomes the newest entry of the history
+    } catch (e) {
+      // 409 from the API means there is no summary yet
+      if (/summary/i.test(e.message)) { toast(t('admin.ai.summaryNeeded'), true); return; }
+      throw e;
+    }
+  });
+}
+
+// Whole-corpus analysis lives in the admin poems toolbar: costly and slow, so it asks first.
+async function aiBootstrap(btn) {
+  if (!confirm(t('admin.ai.analyzeAllConfirm'))) return;
+  const label = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = t('admin.ai.running');
+  try {
+    const job = await aiRunJob('/ai/critic/bootstrap');
+    toast(t('admin.ai.summaryDone', { n: job.result.added_poems }));
+  } catch (e) {
+    toast(t('admin.ai.error', { error: e.message }), true);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = label;
+  }
 }
 
 let toastTimer;

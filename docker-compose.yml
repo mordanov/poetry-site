@@ -24,6 +24,17 @@ services:
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-changeme123}
       UPLOADS_DIR: /app/data/uploads/poems
       POET_NAME: ${POET_NAME:-Famous poet}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      OPENAI_MODEL_IMAGE: ${OPENAI_MODEL_IMAGE:-gpt-image-2.6-flare}
+      OPENAI_MODEL_FIX: ${OPENAI_MODEL_FIX:-gpt-6.1-terra}
+      OPENAI_MODEL_CRITIC: ${OPENAI_MODEL_CRITIC:-gpt-6.1-terra}
+      AI_PRICE_FIX_IN_PER_1M: ${AI_PRICE_FIX_IN_PER_1M:-1.0}
+      AI_PRICE_FIX_OUT_PER_1M: ${AI_PRICE_FIX_OUT_PER_1M:-4.0}
+      AI_PRICE_CRITIC_IN_PER_1M: ${AI_PRICE_CRITIC_IN_PER_1M:-2.0}
+      AI_PRICE_CRITIC_OUT_PER_1M: ${AI_PRICE_CRITIC_OUT_PER_1M:-8.0}
+      AI_PRICE_IMAGE_EACH: ${AI_PRICE_IMAGE_EACH:-0.05}
+      AI_DAILY_BUDGET_USD: ${AI_DAILY_BUDGET_USD:-1.0}
+      AI_DAILY_MAX_CALLS: ${AI_DAILY_MAX_CALLS:-30}
     volumes:
       - uploads_data:/app/data/uploads
     expose:

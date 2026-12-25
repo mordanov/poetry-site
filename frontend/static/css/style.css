@@ -727,3 +727,10 @@ button.fav-star:hover, .fav-star.on { color: var(--gold); }
     max-height: 380px;
   }
 }
+
+/* AI critique: level 1 (h2) > level 2 (h3) > body text, spacing between paragraphs */
+.ai-critique h2 { font-family: 'IM Fell English', serif; font-size: 1.8rem; font-weight: 400; margin: 1.5rem 0 1rem; }
+.ai-critique h3 { font-family: 'IM Fell English', serif; font-size: 1.35rem; font-weight: 600; margin: 1.6rem 0 0.5rem; }
+.ai-critique p { margin: 0 0 0.9rem; line-height: 1.6; }
+.ai-critique ul { margin: 0 0 1rem; padding-left: 1.4rem; }
+.ai-critique li { margin-bottom: 0.4rem; line-height: 1.55; }

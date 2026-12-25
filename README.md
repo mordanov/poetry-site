@@ -138,6 +138,26 @@ Add this to your crontab (`crontab -e`) to reload nginx when cert renews:
 2. Log in with your credentials from `.env`
 3. Click **Admin** in the nav
 
+### AI advice (OpenAI)
+
+Admin-only helpers on the poem edit form (**AI advice** panel). They need `OPENAI_API_KEY` in `.env`; without it the API answers `503`.
+
+- **🎨 Image** — generates an illustration from the poem text. The previous image stays in the version history.
+- **✏️ Fix errors** — proposes spelling, grammar and punctuation corrections. Nothing changes until you press **Apply**, which saves a new poem version. An unapplied proposal is shown again when you reopen the poem (until the text changes).
+- **🧐 Critic** — reviews structure, style and imagery in the context of all your poems. Run **📚 Analyze everything** once first: it builds a rolling summary of all published poems (drafts are excluded). Run it again later to catch up on poems published since. Deleted or edited poems are not re-read. Every critique is stored; when a poem has several, pick the version in the selector above the critique.
+
+Jobs run in the background; the page polls their status. Model names, prices and limits come from `.env`:
+
+| Variable | Meaning |
+|---|---|
+| `OPENAI_API_KEY` | OpenAI key |
+| `OPENAI_MODEL_IMAGE`, `OPENAI_MODEL_FIX`, `OPENAI_MODEL_CRITIC` | model names |
+| `AI_PRICE_FIX_IN_PER_1M`, `AI_PRICE_FIX_OUT_PER_1M`, `AI_PRICE_CRITIC_IN_PER_1M`, `AI_PRICE_CRITIC_OUT_PER_1M`, `AI_PRICE_IMAGE_EACH` | prices in USD, used to compute spending |
+| `AI_DAILY_BUDGET_USD` | daily spending limit (default `1.0`), UTC day |
+| `AI_DAILY_MAX_CALLS` | daily call cap (default `30`), protects against wrong prices |
+
+Over a limit the API answers `429`. The backend must run as a single uvicorn process (jobs live in that process); a restart marks running jobs as failed (`interrupted`) and you start them again. The old Leonardo.AI webhook was removed.
+
 ### Reset admin password from CLI
 
 To generate SQL for changing the password of `admin` from the backend environment:
@@ -202,6 +222,16 @@ All admin endpoints require `Authorization: Bearer <token>` header.
 | GET | `/api/poems/export/all` | ✓ | Export all poems as JSON |
 | POST | `/api/poems/import/all` | ✓ | Import poems from JSON |
 | GET | `/api/poems/export/comments` | ✓ | Export all comments as JSON |
+| POST | `/api/ai/poems/{id}/image` | ✓ | Start image generation (returns `job_id`) |
+| POST | `/api/ai/poems/{id}/fix` | ✓ | Start grammar fix (returns `job_id`) |
+| POST | `/api/ai/poems/{id}/critique` | ✓ | Start critique (returns `job_id`) |
+| POST | `/api/ai/critic/bootstrap` | ✓ | Analyze all not yet covered published poems |
+| GET | `/api/ai/jobs/{id}` | ✓ | Job status and result |
+| POST | `/api/ai/jobs/{id}/apply` | ✓ | Apply a finished fix job as a new version |
+| GET | `/api/ai/usage` | ✓ | Spending and calls today |
+| GET | `/api/ai/critic/summary` | ✓ | Latest critic summary |
+| GET | `/api/ai/poems/{id}/critiques` | ✓ | Critiques of one poem |
+| GET | `/api/ai/poems/{id}/fix/latest` | ✓ | Newest finished fix proposal (`applied`, `stale` flags) |
 | GET | `/api/about` | — | Get about content |
 | PUT | `/api/about` | ✓ | Update about content |
 | GET | `/api/comments/{poem_id}` | — | Get comments for poem |
