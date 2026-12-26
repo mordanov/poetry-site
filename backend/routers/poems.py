@@ -6,6 +6,7 @@ from sqlalchemy.orm import selectinload
 from pydantic import BaseModel
 from typing import Optional, List
 from datetime import datetime
+import notify
 from database import get_db
 from routers.auth import get_current_admin, get_optional_admin
 from models import Poem, Tag, Comment, Admin, PoemVersion
@@ -341,6 +342,9 @@ async def snapshot_poem(db: AsyncSession, poem: Poem) -> None:
                        title=poem.title, body=poem.body, image_filename=poem.image_filename))
     await db.flush()
 
+def _announce_published(poem: Poem) -> None:
+    notify.fire(notify.compose(f"Опубликован новый стих: «{poem.title or 'Без названия'}»", notify.poem_url(poem.uuid)))
+
 @router.post("", status_code=201)
 async def create_poem(data: PoemIn, admin: Admin = Depends(get_current_admin), db: AsyncSession = Depends(get_db)):
     poem = Poem(title=data.title, body=data.body, is_draft=bool(data.is_draft))
@@ -351,6 +355,8 @@ async def create_poem(data: PoemIn, admin: Admin = Depends(get_current_admin), d
     db.add(poem)
     await db.commit()
     await db.refresh(poem)
+    if not poem.is_draft:
+        _announce_published(poem)
     result = await db.execute(select(Poem).options(selectinload(Poem.tags)).where(Poem.id == poem.id))
     return _poem_to_dict(result.scalar_one())
 
@@ -364,6 +370,7 @@ async def update_poem(poem_id: int, data: PoemUpdate, admin: Admin = Depends(get
         raise HTTPException(404, "Poem not found")
 
     await snapshot_poem(db, poem)
+    was_draft = bool(poem.is_draft)
 
     if data.title is not None:
         poem.title = data.title
@@ -382,6 +389,8 @@ async def update_poem(poem_id: int, data: PoemUpdate, admin: Admin = Depends(get
                 poem.tags.append(await _get_or_create_tag(db, tag_name))
 
     await db.commit()
+    if was_draft and not poem.is_draft:
+        _announce_published(poem)
     result = await db.execute(select(Poem).options(selectinload(Poem.tags)).where(Poem.id == poem_id))
     return _poem_to_dict(result.scalar_one())
 

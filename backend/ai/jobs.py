@@ -2,6 +2,7 @@
 import asyncio
 import json
 import logging
+import os
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Awaitable, Callable
@@ -11,9 +12,10 @@ from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 import database
-from ai.budget import check_budget
+import notify
+from ai.budget import check_budget, usage_today
 from ai.config import get_settings
-from models import AiJob
+from models import AiJob, Poem
 
 log = logging.getLogger("ai.jobs")
 
@@ -84,7 +86,27 @@ async def _run(job_id: int, worker: Worker) -> None:
             job.cost_usd = job.estimated_usd  # OpenAI may already have charged; count the estimate
             job.finished_at = datetime.utcnow()
             await db.commit()
+        await _announce(db, job_id)
     _tasks.pop(job_id, None)
+
+
+async def _announce(db: AsyncSession, job_id: int) -> None:
+    """Tell the Telegram channel how the job ended. Never raises: the job is already saved."""
+    try:
+        job = await db.get(AiJob, job_id)
+        await db.refresh(job)
+        poem = await db.get(Poem, job.poem_id) if job.poem_id else None
+        usage = await usage_today(db)
+        text = notify.format_ai(
+            job.kind, job.status, json.loads(job.result) if job.result else None, job.error, job.cost_usd,
+            poem.title or "Без названия" if poem else None, usage["spent_usd"], usage["budget_usd"],
+        )
+        photo = None
+        if job.kind == "image" and job.status == "done":
+            photo = os.path.join(database.UPLOADS_DIR, json.loads(job.result)["image_filename"])
+        notify.fire(notify.compose(text, notify.poem_url(poem.uuid) if poem else None), photo)
+    except Exception as e:
+        log.warning("AI job %s: notification failed: %s", job_id, type(e).__name__)
 
 
 async def join(job_id: int) -> None:

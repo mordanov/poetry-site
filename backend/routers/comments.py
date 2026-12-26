@@ -4,6 +4,7 @@ from sqlalchemy import select, desc
 from sqlalchemy.orm import selectinload
 from pydantic import BaseModel
 from typing import Optional
+import notify
 from database import get_db
 from routers.auth import get_current_admin
 from models import Comment, Poem, Admin
@@ -69,6 +70,10 @@ async def add_comment(poem_id: int, data: CommentIn, db: AsyncSession = Depends(
     db.add(comment)
     await db.commit()
     await db.refresh(comment)
+    notify.fire(notify.compose(
+        f"Новый комментарий к «{poem.title or 'Без названия'}» от {author}:\n{comment.body}",
+        notify.poem_url(poem.uuid),
+    ))
 
     return {
         "id": comment.id,
