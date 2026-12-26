@@ -35,6 +35,9 @@ services:
       AI_PRICE_IMAGE_EACH: ${AI_PRICE_IMAGE_EACH:-0.05}
       AI_DAILY_BUDGET_USD: ${AI_DAILY_BUDGET_USD:-1.0}
       AI_DAILY_MAX_CALLS: ${AI_DAILY_MAX_CALLS:-30}
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:-}
+      SITE_URL: ${SITE_URL:-}
     volumes:
       - uploads_data:/app/data/uploads
     expose:
