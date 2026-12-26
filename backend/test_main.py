@@ -286,3 +286,101 @@ async def test_favorites_admin_only_and_no_drafts(client, db_session, admin_toke
     # turning a favorite into a draft removes it from favorites
     await client.put(f"/api/poems/{pid}", json={"is_draft": 1}, headers=h)
     assert (await client.get("/api/poems?favorites=true", headers=h)).json()["total"] == 0
+
+
+# ─── Telegram notifications ───────────────────────────────────────────────────
+
+@pytest.fixture
+def sent(monkeypatch):
+    """Records notify.fire calls instead of calling Telegram."""
+    import notify
+    monkeypatch.setenv("SITE_URL", "https://s.ru")
+    calls = []
+    monkeypatch.setattr(notify, "fire", lambda text, photo_path=None: calls.append(text))
+    return calls
+
+
+def _auth(token):
+    return {"Authorization": f"Bearer {token}"}
+
+
+@pytest.mark.asyncio
+async def test_publish_on_create_notifies(client, admin_token, sent):
+    r = await client.post("/api/poems", json={"title": "Осень", "body": "b", "is_draft": 0}, headers=_auth(admin_token))
+    assert len(sent) == 1
+    assert "Осень" in sent[0]
+    assert f"https://s.ru/poems/{r.json()['uuid']}" in sent[0]
+
+
+@pytest.mark.asyncio
+async def test_draft_create_is_silent(client, admin_token, sent):
+    await client.post("/api/poems", json={"title": "t", "body": "b", "is_draft": 1}, headers=_auth(admin_token))
+    assert sent == []
+
+
+@pytest.mark.asyncio
+async def test_draft_turned_published_notifies_once(client, admin_token, sent):
+    h = _auth(admin_token)
+    pid = (await client.post("/api/poems", json={"title": "t", "body": "b", "is_draft": 1}, headers=h)).json()["id"]
+    await client.put(f"/api/poems/{pid}", json={"is_draft": 0}, headers=h)
+    assert len(sent) == 1
+    await client.put(f"/api/poems/{pid}", json={"body": "new"}, headers=h)
+    assert len(sent) == 1
+
+
+@pytest.mark.asyncio
+async def test_edit_published_and_unpublish_are_silent(client, admin_token, sent):
+    h = _auth(admin_token)
+    pid = (await client.post("/api/poems", json={"title": "t", "body": "b", "is_draft": 0}, headers=h)).json()["id"]
+    sent.clear()
+    await client.put(f"/api/poems/{pid}", json={"title": "other"}, headers=h)
+    await client.put(f"/api/poems/{pid}", json={"is_draft": 1}, headers=h)
+    assert sent == []
+
+
+@pytest.mark.asyncio
+async def test_import_is_silent(client, admin_token, sent):
+    import io, json, zipfile
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        z.writestr("poems.json", json.dumps({"poems": [{"uuid": "u-1", "title": "t", "body": "b", "is_draft": 0}]}))
+    r = await client.post("/api/poems/import", files={"file": ("p.zip", buf.getvalue(), "application/zip")}, headers=_auth(admin_token))
+    assert r.status_code == 200
+    assert sent == []
+
+
+@pytest.mark.asyncio
+async def test_comment_notifies(client, db_session, sent):
+    poem = Poem(title="Осень", body="b")
+    untitled = Poem(title="", body="b")
+    db_session.add_all([poem, untitled])
+    await db_session.commit()
+    await client.post(f"/api/comments/{poem.id}", json={"author": "Аня", "body": "Красиво"})
+    assert "Осень" in sent[0] and "Аня" in sent[0] and "Красиво" in sent[0]
+    assert f"https://s.ru/poems/{poem.uuid}" in sent[0]
+    await client.post(f"/api/comments/{untitled.id}", json={"body": "x"})
+    assert "Без названия" in sent[1]
+
+
+@pytest.mark.asyncio
+async def test_comment_survives_telegram_failure(client, db_session, monkeypatch):
+    import asyncio
+    import types
+    import httpx
+    import notify
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "tok")
+    monkeypatch.setenv("TELEGRAM_CHAT_ID", "-100")
+
+    class Down:  # replaces httpx only inside notify, so the test client keeps working
+        def __init__(self, **kwargs): pass
+        async def __aenter__(self): return self
+        async def __aexit__(self, *exc): return False
+        async def post(self, url, **kwargs): raise httpx.ConnectTimeout("down")
+
+    monkeypatch.setattr(notify, "httpx", types.SimpleNamespace(AsyncClient=Down))
+    poem = Poem(title="t", body="b")
+    db_session.add(poem)
+    await db_session.commit()
+    r = await client.post(f"/api/comments/{poem.id}", json={"author": "a", "body": "hi"})
+    assert r.status_code == 201
+    await asyncio.gather(*list(notify._pending))  # the failing send finished without raising
