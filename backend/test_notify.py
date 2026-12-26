@@ -114,3 +114,44 @@ async def test_fire_runs_send_in_background(telegram):
     notify.fire("hello")
     await asyncio.gather(*list(notify._pending))
     assert len(telegram) == 1
+
+
+# ── format_ai ────────────────────────────────────────────────────────────────
+
+def _ai(**kw):
+    args = dict(kind="fix", status="done", result=None, error=None, cost_usd=0.0123,
+                title="Осень", spent_usd=0.5, budget_usd=1.0)
+    args.update(kw)
+    return notify.format_ai(**args)
+
+
+def test_format_ai_fix_lists_changes():
+    out = _ai(result={"changes": [{"before": "а", "after": "б", "reason": "запятая"}]})
+    first, second, *rest = out.splitlines()
+    assert first == "AI · fix · «Осень»"
+    assert second == "Стоимость $0.0123, сегодня $0.50 из $1.00"
+    assert "а → б (запятая)" in out
+
+
+def test_format_ai_critique_has_scores_and_advice():
+    out = _ai(kind="critique", result={
+        "structure": {"score": 7, "comment": "c"}, "style": {"score": 6, "comment": "c"},
+        "imagery": {"score": 8, "comment": "c"}, "strengths": ["сильно"], "weaknesses": ["слабо"],
+        "advice": ["совет"], "in_context": "контекст",
+    })
+    for part in ("7", "6", "8", "сильно", "слабо", "совет", "контекст"):
+        assert part in out
+
+
+def test_format_ai_failed_shows_error():
+    assert "Ошибка: model exploded" in _ai(status="failed", error="model exploded")
+
+
+def test_format_ai_bootstrap_has_no_poem_title():
+    out = _ai(kind="bootstrap", title=None, result={"summary_version": 3, "added_poems": 5})
+    assert out.splitlines()[0] == "AI · bootstrap"
+    assert "версия 3, добавлено стихов 5" in out
+
+
+def test_format_ai_image():
+    assert "Картинка готова" in _ai(kind="image", result={"image_filename": "x.jpg"})

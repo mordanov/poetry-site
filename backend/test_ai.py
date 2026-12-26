@@ -843,3 +843,91 @@ async def test_latest_fix_404_when_none_or_unknown_poem(client, db_session, admi
     poem = await _make_poem(db_session)
     assert (await _latest_fix(client, admin_token, poem.id)).status_code == 404
     assert (await _latest_fix(client, admin_token, 999)).status_code == 404
+
+
+# ── Telegram notifications ───────────────────────────────────────────────────
+
+@pytest.fixture
+def sent(monkeypatch):
+    """Records notify.fire calls as (text, photo_path)."""
+    import notify
+    monkeypatch.setenv("SITE_URL", "https://s.ru")
+    calls = []
+    monkeypatch.setattr(notify, "fire", lambda text, photo_path=None: calls.append((text, photo_path)))
+    return calls
+
+
+@pytest.mark.asyncio
+async def test_done_job_notifies_with_link(ai_env, client, db_session, admin_token, monkeypatch, sent):
+    poem = await _make_poem(db_session, title="Осень", body="Листья падают\nтихо спят")
+    _fake_chat(monkeypatch, FIX_REPLY)
+    await _run_fix(client, admin_token, poem.id, ai_env)
+    (text, photo), = sent
+    assert photo is None
+    assert "Листья падают → Листья падают, (запятая)" in text
+    assert text.startswith("AI · fix · «Осень»")
+    assert text.endswith(f"https://s.ru/poems/{poem.uuid}")
+    assert len(text) <= 1000
+
+
+@pytest.mark.asyncio
+async def test_image_job_sends_photo(ai_env, client, db_session, admin_token, monkeypatch, sent):
+    poem = await _make_poem(db_session)
+    _fake_image(monkeypatch)
+    r = await client.post(f"/api/ai/poems/{poem.id}/image", headers=_auth(admin_token))
+    await ai_env.join(r.json()["job_id"])
+    await db_session.refresh(poem)
+    (text, photo), = sent
+    assert photo == os.path.join(os.environ["UPLOADS_DIR"], poem.image_filename)
+    assert f"/poems/{poem.uuid}" in text
+
+
+@pytest.mark.asyncio
+async def test_failed_job_notifies_error(ai_env, db_session, sent):
+    poem = await _make_poem(db_session)
+
+    async def boom(db, job):
+        raise RuntimeError("model exploded")
+
+    job = await ai_env.submit(db_session, "fix", poem.id, 0.01, boom)
+    await ai_env.join(job.id)
+    (text, photo), = sent
+    assert "Ошибка: model exploded" in text and photo is None
+    assert f"/poems/{poem.uuid}" in text
+
+
+@pytest.mark.asyncio
+async def test_bootstrap_job_has_no_link(ai_env, client, db_session, admin_token, monkeypatch, sent):
+    await _make_poem(db_session, body="первый")
+    _critic_chat(monkeypatch)
+    _, job = await _bootstrap(client, admin_token, ai_env)
+    assert job["status"] == "done"
+    (text, _), = sent
+    assert "Полный анализ" in text and "http" not in text
+
+
+@pytest.mark.asyncio
+async def test_job_with_deleted_poem_does_not_crash(ai_env, client, db_session, admin_token, monkeypatch, sent):
+    poem = await _make_poem(db_session)
+
+    async def delete_poem():
+        async with TestingSessionLocal() as s:
+            await s.delete(await s.get(Poem, poem.id))
+            await s.commit()
+    _fake_image(monkeypatch, before=delete_poem)
+    r = await client.post(f"/api/ai/poems/{poem.id}/image", headers=_auth(admin_token))
+    await ai_env.join(r.json()["job_id"])
+    (text, photo), = sent
+    assert "Ошибка" in text and "http" not in text and photo is None
+
+
+@pytest.mark.asyncio
+async def test_notify_bug_does_not_break_job(ai_env, client, db_session, admin_token, monkeypatch):
+    import notify
+
+    def boom(*a, **k):
+        raise RuntimeError("telegram code bug")
+    monkeypatch.setattr(notify, "fire", boom)
+    job = await ai_env.submit(db_session, "fix", None, 0.01, _worker({"changes": []}))
+    await ai_env.join(job.id)
+    assert (await _get_job(client, admin_token, job.id)).json()["status"] == "done"

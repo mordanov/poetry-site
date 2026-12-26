@@ -56,3 +56,28 @@ def fire(text: str, photo_path: str | None = None) -> None:
     task = asyncio.get_running_loop().create_task(send(text, photo_path))
     _pending.add(task)
     task.add_done_callback(_pending.discard)
+
+
+def format_ai(kind: str, status: str, result: dict | None, error: str | None, cost_usd: float,
+              title: str | None, spent_usd: float, budget_usd: float) -> str:
+    """Text of the AI-job message; the caller cuts it with compose()."""
+    head = f"AI · {kind}" + (f" · «{title}»" if title else "")
+    lines = [head, f"Стоимость ${cost_usd:.4f}, сегодня ${spent_usd:.2f} из ${budget_usd:.2f}"]
+    r = result or {}
+    if status == "failed":
+        lines.append(f"Ошибка: {error}")
+    elif kind == "fix":
+        changes = r.get("changes") or []
+        lines += [f"{c['before']} → {c['after']} ({c['reason']})" for c in changes] or ["Ошибок не найдено"]
+    elif kind == "critique":
+        lines.append(f"Структура: {r['structure']['score']}, стиль: {r['style']['score']}, образность: {r['imagery']['score']}")
+        for label, key in (("Сильные", "strengths"), ("Слабые", "weaknesses"), ("Советы", "advice")):
+            if r.get(key):
+                lines.append(f"{label}: " + "; ".join(r[key]))
+        if r.get("in_context"):
+            lines.append(f"В контексте: {r['in_context']}")
+    elif kind == "image":
+        lines.append("Картинка готова")
+    elif kind == "bootstrap":
+        lines.append(f"Полный анализ: версия {r.get('summary_version')}, добавлено стихов {r.get('added_poems')}")
+    return "\n".join(lines)

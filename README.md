@@ -158,6 +158,16 @@ Jobs run in the background; the page polls their status. Model names, prices and
 
 Over a limit the API answers `429`. The backend must run as a single uvicorn process (jobs live in that process); a restart marks running jobs as failed (`interrupted`) and you start them again. The old Leonardo.AI webhook was removed.
 
+### Telegram notifications
+
+The backend can post to a private Telegram channel: a new published poem, a new comment, and the end of every AI job (output, cost, spent today). Messages are plain text, at most 1000 characters, with a link to the poem. Delivery is best effort: a failed send is only logged.
+
+| Variable | Meaning |
+|---|---|
+| `TELEGRAM_BOT_TOKEN` | bot token from @BotFather; empty turns notifications off |
+| `TELEGRAM_CHAT_ID` | id of the channel (the bot must be its admin) |
+| `SITE_URL` | public address of the site, used for poem links, e.g. `https://poetry.example.com` |
+
 ### Reset admin password from CLI
 
 To generate SQL for changing the password of `admin` from the backend environment:
