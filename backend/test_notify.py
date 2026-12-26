@@ -155,3 +155,23 @@ def test_format_ai_bootstrap_has_no_poem_title():
 
 def test_format_ai_image():
     assert "Картинка готова" in _ai(kind="image", result={"image_filename": "x.jpg"})
+
+
+# ── review fixes ─────────────────────────────────────────────────────────────
+
+async def test_send_does_not_log_token_via_httpx(monkeypatch, caplog):
+    import logging
+    import types
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "secret-token")
+    monkeypatch.setenv("TELEGRAM_CHAT_ID", "-100")
+    real = httpx.AsyncClient
+    transport = httpx.MockTransport(lambda request: httpx.Response(200))
+    monkeypatch.setattr(notify, "httpx", types.SimpleNamespace(
+        AsyncClient=lambda **kw: real(transport=transport, **kw)))
+    with caplog.at_level(logging.INFO):  # main.py runs the root logger at INFO
+        await notify.send("x")
+    assert "secret-token" not in caplog.text
+
+
+def test_compose_link_longer_than_limit_stays_within_limit():
+    assert len(notify.compose("text", "http://x/" + "a" * 50, limit=10)) <= 10

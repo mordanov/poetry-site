@@ -10,6 +10,8 @@ import os
 import httpx
 
 log = logging.getLogger("notify")
+# httpx logs every request URL at INFO, and the Bot API URL contains the token
+logging.getLogger("httpx").setLevel(logging.WARNING)
 
 LIMIT = 1000
 _pending: set[asyncio.Task] = set()  # keeps tasks alive until they finish
@@ -23,6 +25,8 @@ def poem_url(uuid: str) -> str | None:
 def compose(text: str, url: str | None, limit: int = LIMIT) -> str:
     """Cut the text so that text + link fit in `limit`; the link line is never cut."""
     tail = f"\n\n{url}" if url else ""
+    if len(tail) >= limit:  # absurdly long link: the limit wins
+        return tail.strip()[:limit]
     room = limit - len(tail)
     if len(text) > room:
         text = text[: room - 1] + "…"
